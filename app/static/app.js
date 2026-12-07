@@ -851,6 +851,7 @@ function svcShort(s) {
   if (s.memory) return `${Math.round(s.memory.pct)}% memory`;
   if (s.state === "down" && !s.api_ok) return "down";
   if (s.remaining !== null && s.remaining !== undefined && s.unit) return svcAmt(s, s.remaining) + " left";
+  if (s.paygo && s.state === "ok") return "pay-as-you-go";
   return s.state === "ok" ? "OK" : _SVC_STATE[s.state];
 }
 function svcAgo(t) { if (!t) return "never"; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; }
@@ -891,6 +892,8 @@ function renderServices() {
       const sub = s.balance ? `$${Number(s.bought).toFixed(2)} bought · $${Number(s.used).toFixed(2)} used`
         : `of ${svcAmt(s, s.limit)}${s.per ? " " + s.per : ""}`;
       credit = `<b class="svc-amt">${esc(svcAmt(s, s.remaining))}</b> <span class="subtle">${s.balance ? "balance" : "left"}</span><div class="subtle svc-sub">${esc(sub)}</div>${pct !== null ? `<div class="svc-meter"><span style="width:${pct}%"></span></div>` : ""}`;
+    } else if (s.paygo) {
+      credit = `<b class="svc-amt">Pay-as-you-go</b><div class="subtle svc-sub">${esc(svcAmt(s, s.limit))} plan used up ${esc(s.per || "")} · ${esc(Math.round(Number(s.paygo_used || 0)).toLocaleString())} more billed</div>`;
     } else if (s.unit) credit = "—";
     const capTxt = s.unit === "$" ? `$${Number(s.cap)}` : `${Number(s.cap).toLocaleString()} ${s.unit}`;
     const cap = s.cap === null || s.cap === undefined ? '<span class="subtle">—</span>'
