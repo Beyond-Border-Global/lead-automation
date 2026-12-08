@@ -83,7 +83,7 @@ def decide(candidates: list[dict]) -> tuple[str, float, str, Optional[dict]]:
         return ("review", 0.0,
                 f"{len(wrong)} LinkedIn profile(s) with this name were found, but none shows the "
                 "company and designation the lead gave, so none was used — check manually "
-                "(accept as-is, or reject)."), None
+                "(accept as-is, or reject).", None)
 
     lis = [c for c in candidates if c.get("source_type") == "linkedin"]
     best_li = max(lis, key=_rank) if lis else None

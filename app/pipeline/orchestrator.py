@@ -492,7 +492,9 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
 # for up to two days, then it's left in error for a person.
 _RETRYABLE = re.compile(r"LinkedIn checker \(Apify\)|OpenRouter (?:40[28]|429|5\d\d)|"
                         r"OpenRouter request failed|empty reply|Unexpected OpenRouter response|"
-                        r"timed? ?out|Timeout", re.I)
+                        r"timed? ?out|Timeout|"
+                        # decide() bug (fixed 8 Dec 2026): leads it crashed on are re-run.
+                        r"not enough values to unpack \(expected 4, got 2\)", re.I)
 _RETRY_EVERY = 3600
 _RETRY_MAX = 48
 
