@@ -430,3 +430,28 @@ def same_person(lead: dict, profile: str) -> dict:
         conf = 0.0
     return {"same_person": sp if sp in (True, False) else "unsure",
             "confidence": conf, "reason": str(out.get("reason") or "")[:300]}
+
+
+_GIBBERISH_SYSTEM = """You screen web-form entries for a US immigration firm.
+Say whether this entry is GIBBERISH: not a real person typing, i.e. a bot or
+keyboard mashing. Signs: random-letter strings for the name and/or message
+("etoAUamtsZWlMKIzKxs", "kjhdsasdsdf"), nonsense in every field, an
+auto-generated dotted email together with random text.
+
+NOT gibberish: any real-looking person, however sparse, odd, rude, off-topic or
+non-English their entry is; a single first name; a missing message; a sales
+pitch written in real words. When in doubt, it is NOT gibberish.
+
+Reply with JSON only: {"gibberish": true | false, "reason": "one short sentence"}"""
+
+
+def is_gibberish(lead: dict) -> tuple[bool, str]:
+    """(True, reason) only for plain bot / keyboard-mash entries. Any failure
+    to judge counts as not gibberish: a real lead is never dropped by error."""
+    user = "\n".join(f"{k}: {(lead.get(k) or '')[:300]}" for k in
+                     ("name", "email", "phone", "company", "designation", "visa", "message", "link_raw"))
+    try:
+        j = chat_json(_GIBBERISH_SYSTEM, user, max_tokens=150, fast=True)
+    except Exception:  # noqa: BLE001
+        return False, ""
+    return j.get("gibberish") is True, str(j.get("reason") or "").strip()

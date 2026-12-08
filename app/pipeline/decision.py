@@ -124,3 +124,24 @@ def decide(candidates: list[dict]) -> tuple[str, float, str, Optional[dict]]:
     return ("review", _sc(best_any),
             "No confident match online (best was %.2f) — check the candidates, or accept "
             "as-is / reject. %s" % (_sc(best_any), best_any.get("reasoning", "") or ""), None)
+
+
+def best_profile(candidates: list[dict]) -> tuple[float, str, Optional[dict]]:
+    """No-qualification mode (QUALIFY_LEADS=false): every lead is accepted, so
+    this only picks the profile to give the AE. The verified LinkedIn when there
+    is one; otherwise the closest LinkedIn found (best score, preferring ones
+    that don't contradict the lead's company/designation); else none.
+
+    Returns (confidence, reasoning, chosen)."""
+    status, conf, why, chosen = decide(candidates)
+    if status == "accepted" and chosen and chosen.get("source_type") == "linkedin":
+        return conf, "LinkedIn verified: " + (why or ""), chosen
+    lis = [c for c in candidates if c.get("source_type") == "linkedin"]
+    if not lis:
+        return 0.0, "No LinkedIn profile found for this lead.", None
+    ok = [c for c in lis if _guard(c) != "mismatch"]
+    best = max(ok or lis, key=_rank)
+    note = ("Closest LinkedIn found (not verified as theirs — score %.2f). " % _sc(best))
+    if not ok:
+        note += "It doesn't show the company/designation the lead gave. "
+    return _sc(best), note + (best.get("reasoning") or ""), best
