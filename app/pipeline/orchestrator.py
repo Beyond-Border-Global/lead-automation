@@ -14,7 +14,7 @@ import unicodedata
 from .. import config, db, dedupe, gtm
 from . import distribution, llm, screening
 from .classify import classify
-from .decision import decide
+from .decision import best_profile, decide
 from .fetch import acquire_content
 from .linkedin import _format_profile, fetch_linkedin_raw, search_by_name
 from .profile_view import to_pdf_view
@@ -54,15 +54,19 @@ def _screen_lead(lead_id: int, chosen: dict, track: bool = True, raw: dict | Non
     url = _canon((chosen or {}).get("url", ""))
     if not is_linkedin(url):
         return None
-    if not config.screening_ready():
+    if config.QUALIFY_LEADS and not config.screening_ready():
         return {"note": "screening not configured"}
     if track:
         _set_stage(lead_id, "scraping profile")
     raw = raw or fetch_linkedin_raw(url)
     if not raw:
+        if not config.QUALIFY_LEADS:
+            return None
         return {"note": "LinkedIn profile could not be scraped (empty); not screened."}
     profile = to_pdf_view(raw)
     chosen["person"] = _person_from_profile(profile)  # enrich sheet fields from real data
+    if not config.QUALIFY_LEADS:
+        return None             # no qualification: the profile fills the sheet, nothing is screened
     if track:
         _set_stage(lead_id, "screening")
     try:
@@ -231,6 +235,14 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
         db.update_lead(lead_id, status="rejected", stage="done", rejected_at=time.time(),
                        reasoning="Test entry: never goes to an AE.")
         return
+    # No qualification: the only lead dropped is gibberish (a bot / keyboard
+    # mashing). A failed check counts as a real lead, so nobody is lost to it.
+    if not recheck and not config.QUALIFY_LEADS:
+        junk, why = llm.is_gibberish(lead)
+        if junk:
+            db.update_lead(lead_id, status="rejected", stage="done", rejected_at=time.time(),
+                           reasoning="Gibberish entry (bot / keyboard mashing): " + (why or "not a real person."))
+            return
     if recheck:
         _rechecking.add(lead_id)
     try:
@@ -416,6 +428,11 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
 
         # Step 8 — decide (LinkedIn-priority logic; returns the chosen profile)
         status, confidence, reasoning, chosen = decide(candidates)
+        if not config.QUALIFY_LEADS and not recheck:
+            # No qualification: every lead is accepted with the verified
+            # LinkedIn, else the closest one found (else none).
+            confidence, reasoning, chosen = best_profile(candidates)
+            status = "accepted"
         reasoning = provided_note + (reasoning or "")
 
         # The lead gave us their own link but nothing verified well enough: put

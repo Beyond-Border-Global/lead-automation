@@ -191,12 +191,17 @@ PIPEDRIVE_PIPELINE = _get("PIPEDRIVE_PIPELINE", "Consulting and agencies")
 PIPEDRIVE_STAGE = _get("PIPEDRIVE_STAGE", "New Lead")
 PIPEDRIVE_WRITE = _get("PIPEDRIVE_WRITE", "false").lower() in ("1", "true", "yes")
 # Hold: while true, NOTHING is written to Pipedrive or the GTM report sheet — by
-# any button, schedule or sync. Reads still work. On by default; set to false
-# only once the business has given the written go-ahead.
-HOLD_GTM_PIPEDRIVE = _get("HOLD_GTM_PIPEDRIVE", "true").lower() not in ("0", "false", "no", "off")
+# any button, schedule or sync. Reads still work. Off by default since 8 Dec 2026
+# (every lead gets a deal); set to true to stop all writes again.
+HOLD_GTM_PIPEDRIVE = _get("HOLD_GTM_PIPEDRIVE", "false").lower() not in ("0", "false", "no", "off")
 # Hold for the lead (source) sheet: while true, the app never writes to it — no
 # "In Progress" marks, no cleaned values written back. Reads still work.
-HOLD_SOURCE_WRITES = _get("HOLD_SOURCE_WRITES", "true").lower() not in ("0", "false", "no", "off")
+HOLD_SOURCE_WRITES = _get("HOLD_SOURCE_WRITES", "false").lower() not in ("0", "false", "no", "off")
+# Qualification: false (the default since 8 Dec 2026) = the agent doesn't judge
+# leads. It only finds each lead's LinkedIn (the verified one, else the closest),
+# rejects nothing but gibberish / test entries, and every other lead is accepted,
+# gets an AE and a deal. true = the old flow (screening, NO-GO rejects, review).
+QUALIFY_LEADS = _get("QUALIFY_LEADS", "false").lower() in ("1", "true", "yes")
 # Pulls skip source rows dated before this day (YYYY-MM-DD): they are marked as
 # seen and never processed. Undated rows are still processed. Blank = no limit.
 PULL_FROM_DATE = _get("PULL_FROM_DATE", "2026-11-17")

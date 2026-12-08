@@ -328,6 +328,19 @@ def _run_cycle(trigger: str) -> dict:
                     rev = review_agent.run(only_new=True, sync=lambda: _locked_sync(add_new=not _push_paused()))
                     if rev.get("checked"):
                         result["li_review"] = {"checked": rev["checked"], "changed": len(rev.get("changed", []))}
+                # Every lead gets its deal: sheet rows with no deal yet become
+                # Pipedrive deals (owned by their AE) this cycle, not only at the
+                # 05:00 / 20:00 runs. Skipped while Pipe is paused or on hold.
+                if not config.QUALIFY_LEADS and not config.HOLD_GTM_PIPEDRIVE and not pipedrive.auto_paused():
+                    try:
+                        with _pd_lock:              # not alongside a manual Write on Pipe
+                            pd = pipedrive.write_new()
+                        if pd.get("created") or pd.get("errors") or pd.get("held"):
+                            result["pipe"] = {"created": pd.get("created", 0),
+                                              "held": len(pd.get("held") or []),
+                                              "errors": (pd.get("errors") or [])[:5]}
+                    except Exception as e:  # noqa: BLE001 — the next cycle tries again
+                        result["pipe_issue"] = str(e)[:200]
         except Exception as e:  # noqa: BLE001 — never let the loop die; show it instead
             result["error"] = str(e)[:300]
         finally:
