@@ -1,6 +1,8 @@
 """Tavily web search. Returns results including raw page content when available."""
 from __future__ import annotations
 
+import time
+
 import httpx
 
 from .. import config
@@ -26,13 +28,23 @@ def tavily_search(query: str, max_results: int = 5,
     }
     if include_domains:
         payload["include_domains"] = include_domains
-    try:
-        with httpx.Client(timeout=60) as client:
-            r = client.post("https://api.tavily.com/search", json=payload)
-    except httpx.HTTPError as e:
-        raise SearchError(f"Tavily request failed: {e}") from e
+    # 429 is Tavily's per-minute rate limit, not "out of searches": wait and
+    # retry instead of dropping the results and flagging Tavily as down.
+    for attempt in range(4):
+        try:
+            with httpx.Client(timeout=60) as client:
+                r = client.post("https://api.tavily.com/search", json=payload)
+        except httpx.HTTPError as e:
+            raise SearchError(f"Tavily request failed: {e}") from e
+        if r.status_code != 429 or attempt == 3:
+            break
+        try:
+            wait = float(r.headers.get("retry-after") or 0)
+        except ValueError:
+            wait = 0
+        time.sleep(min(max(wait, 5 * (attempt + 1)), 60))
     if r.status_code != 200:
-        if r.status_code in (401, 402, 403, 429, 432, 433):   # bad key / out of searches
+        if r.status_code in (401, 402, 403, 432, 433):   # bad key / out of searches
             from .. import health
             health.saw_error("tavily", f"HTTP {r.status_code}: {r.text[:200]}")
         raise SearchError(f"Tavily {r.status_code}: {r.text[:300]}")

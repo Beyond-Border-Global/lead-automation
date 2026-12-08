@@ -106,6 +106,28 @@ def _openrouter() -> dict:
             "bought": round(total, 2), "used": round(used, 2), "remaining": round(total - used, 2)}
 
 
+# Whether Tavily still serves searches once the monthly plan is used up. The
+# usage endpoint gives no pay-as-you-go cap when none is set, so "0 left on the
+# plan" can't tell "out" from "pay-as-you-go is covering it"; one real basic
+# search (1 credit) can. Cached so it costs at most a few credits a day; a
+# failed lead search clears it (saw_error) so the next check asks again.
+_TAVILY_PROBE_HOURS = 6
+_tavily_probe_cache: dict = {"at": 0.0, "res": None}
+
+
+def _tavily_probe() -> tuple[bool, str]:
+    now = time.time()
+    if _tavily_probe_cache["res"] and now - _tavily_probe_cache["at"] < _TAVILY_PROBE_HOURS * 3600:
+        return _tavily_probe_cache["res"]
+    with httpx.Client(timeout=30) as c:
+        r = c.post("https://api.tavily.com/search",
+                   json={"api_key": config.TAVILY_API_KEY, "query": "tavily",
+                         "search_depth": "basic", "max_results": 1})
+    res = (True, "") if r.status_code == 200 else (False, _err(r))
+    _tavily_probe_cache.update(at=now, res=res)
+    return res
+
+
 def _tavily() -> dict:
     if not config.TAVILY_API_KEY:
         return {"configured": False}
@@ -115,15 +137,26 @@ def _tavily() -> dict:
     a = r.json().get("account") or {}
     limit = a.get("plan_limit")
     used = float(a.get("plan_usage") or 0)
+    paygo_used = float(a.get("paygo_usage") or 0)
     paygo_left = None
     if a.get("paygo_limit"):
-        paygo_left = float(a["paygo_limit"]) - float(a.get("paygo_usage") or 0)
+        paygo_left = float(a["paygo_limit"]) - paygo_used
     remaining = (float(limit) - used if limit is not None else None)
     if paygo_left:
         remaining = (remaining or 0) + paygo_left
     plan = a.get("current_plan") or ""
-    return {"api_ok": True, "plan": plan, "paid": plan.lower() not in ("researcher", "free", ""),
-            "limit": limit, "used": used, "remaining": remaining, "per": "this month"}
+    out = {"api_ok": True, "plan": plan, "paid": plan.lower() not in ("researcher", "free", ""),
+           "limit": limit, "used": used, "remaining": remaining, "per": "this month"}
+    if remaining is not None and remaining <= 0 and paygo_left is None:
+        ok, why = _tavily_probe()
+        if not ok:
+            return {**out, "api_ok": False,
+                    "detail": f"Monthly plan used up and pay-as-you-go isn't covering it ({why}). "
+                              "Turn on pay-as-you-go and set a spending limit in Tavily billing"}
+        # Plan used up, searches still go through: pay-as-you-go with no cap.
+        out.update(plan=f"{plan} + pay-as-you-go".strip(" +"), paid=True, remaining=None,
+                   paygo=True, paygo_used=paygo_used)
+    return out
 
 
 def _apify() -> dict:
@@ -296,6 +329,8 @@ def saw_error(name: str, detail: str) -> None:
     down or out (bad key, no credits). Mark it and alert now, not at the next check."""
     if name not in SERVICES:
         return
+    if name == "tavily":
+        _tavily_probe_cache["at"] = 0.0            # the next check asks Tavily again
     try:
         with _lock:
             st = _meta("svc_status", {"at": 0, "services": {}})
