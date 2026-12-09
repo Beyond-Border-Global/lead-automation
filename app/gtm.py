@@ -11,8 +11,8 @@ source sheet (Website / Meta / WhatsApp tabs) and overwrites those weeks' cells:
     The same person applying twice in a week counts once (first application).
     Junk (test entries, keyboard-mash or bot names — see `_is_junk`) never counts.
     Meta tab -> Inbound - Meta, WhatsApp tab -> Inbound - Website (Whatsapp),
-    Website tab -> by "Where have you heard about us" (GTM_WEBSITE_HEARD_ROWS),
-    anything unidentified -> Inbound - Website (SEO + AEO).
+    Website tab -> by its UTM source (see `utm_row`: LinkedIn, Reddit, Meta,
+    Google cpc), everything else -> Inbound - Website (SEO + AEO).
   - AE rows ("Rahul - SQL", …): those counted leads that went to an AE — the
     LeadSearch owner of an accepted lead, else the owner of a Pipedrive deal
     made for them since they applied (leads distributed by hand).
@@ -112,6 +112,12 @@ def _digits(s: str) -> str:
     return re.sub(r"\D", "", s or "")
 
 
+def _utm(v: str) -> str:
+    """A UTM cell, lower-cased; sheet errors (#N/A, #REF!) count as blank."""
+    v = (v or "").strip().lower()
+    return "" if v.startswith("#") else v
+
+
 def _source_leads(channel_of, start: dt.date, end: dt.date) -> list[dict]:
     """Source-sheet rows dated start..end (inclusive), oldest first."""
     today = dt.date.today()
@@ -148,7 +154,9 @@ def _source_leads(channel_of, start: dt.date, end: dt.date) -> list[dict]:
                 continue
             out.append({"date": d, "order": order, "row": n, "channel": channel,
                         "name": col(r, "name"), "email": email, "phone": col(r, "number"),
-                        "form": col(r, "form type"), "heard": col(r, "where have you heard about us")})
+                        "form": col(r, "form type"), "heard": col(r, "where have you heard about us"),
+                        "utm_source": _utm(col(r, "utm_source", "utm source")),
+                        "utm_medium": _utm(col(r, "utm_medium", "utm medium"))})
     out.sort(key=lambda x: (x["date"], x["order"], x["row"]))
     return out
 
@@ -172,8 +180,24 @@ def _is_junk(lead: dict) -> bool:
 def _channel_row(lead: dict) -> str:
     if lead["channel"] in _TAB_ROWS:
         return _TAB_ROWS[lead["channel"]]
-    heard = _hkey(lead["heard"])
-    return next((row for needle, row in config.GTM_WEBSITE_HEARD_ROWS if needle in heard), _WEBSITE_ROW)
+    return utm_row(lead.get("utm_source", ""), lead.get("utm_medium", ""))
+
+
+def utm_row(source: str, medium: str = "") -> str:
+    """Website lead -> GTM channel row, by its UTM source (not by what the lead
+    said on the form): linkedin -> Linkedin, reddit -> Reddit, facebook /
+    instagram / meta -> Meta, google with a cpc / paid medium -> Google; every
+    other lead stays on the Website (SEO + AEO) row."""
+    s, m = (source or "").lower(), (medium or "").lower()
+    if "linkedin" in s:
+        return "Inbound - Linkedin"
+    if "reddit" in s:
+        return "Inbound - Reddit"
+    if s in ("fb", "ig") or any(k in s for k in ("facebook", "instagram", "meta")):
+        return "Inbound - Meta"
+    if "google" in s and any(k in m for k in ("cpc", "ppc", "paid")):
+        return "Inbound - Google"
+    return _WEBSITE_ROW
 
 
 def _pipedrive_info(c, lead: dict, cache: dict, need_owner: bool) -> dict:
