@@ -37,6 +37,7 @@ function setPage(hash) {
   }
   document.querySelectorAll(".page").forEach((s) => (s.hidden = s.dataset.page !== p));
   document.querySelectorAll(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.page === p));
+  if (p === "pipedrive" && typeof pdPreview === "function" && !_pdLoading) pdPreview("auto");   // the list is already there when you open the page
 }
 window.addEventListener("hashchange", () => setPage(location.hash.slice(1)));
 
@@ -613,14 +614,14 @@ refresh();
 loadStats().then((r) => { if (r) startPolling(); });
 
 // ── Pipedrive: preview (read-only) + write the ticked leads ─────────────────
-const _PD_LABEL = { create: "New deal", link: "Has a deal already", update: "Changed — update", unchanged: "Up to date", skipped: "Not ready", error: "Error" };
+const _PD_LABEL = { create: "New deal", link: "Has a deal already: marked duplicate, no new deal", update: "Changed — update", unchanged: "Up to date", skipped: "Not ready", error: "Error" };
 const _PD_DONE = { create: "Deal created", link: "Linked", update: "Updated", error: "Error" };
 const _PD_WRITABLE = new Set(["create", "link", "update"]);
-let _pdPlan = null;
+let _pdPlan = null, _pdLoading = false;
 // Segments + filters. The selection is kept by lead (row|key), so switching a
 // segment or filter never loses what's ticked; Write on Pipe writes all of it.
 const _pdSel = new Set(), _pdF = { seg: "all", when: "all", date: "", ae: "all", source: "all", newOnly: false };
-let _pdNew = new Set();
+let _pdNew = new Set(), _pdKnown = new Set();
 const pdId = (e) => `${e.row}|${e.key}`;
 const pdDeal = (e, domain) => e.deal_id && domain ? `<a href="https://${esc(domain)}.pipedrive.com/deal/${e.deal_id}" target="_blank">${esc(e.title)} ↗</a>` : esc(e.title);
 const pdWhat = (e) => `<div class="subtle">${e.actions.map(esc).join("<br>")}${e.notes.length ? "<br>⚠ " + e.notes.map(esc).join("<br>⚠ ") : ""}</div>`;
@@ -688,7 +689,7 @@ function pdPicked(shown, total) {
   else if (_pdPlan) $("#pdShown").textContent = $("#pdShown").textContent.replace(/ · \d+ selected$/, "") + (n ? ` · ${n} selected` : "");
 }
 async function pdPreview(note) {
-  const b = $("#pdPreviewBtn"), m = $("#pdMsg"); b.disabled = true;
+  const b = $("#pdPreviewBtn"), m = $("#pdMsg"); b.disabled = true; _pdLoading = true;
   if (!note) { m.className = "msg"; m.textContent = "Reading the sheet and Pipedrive (read-only)…"; }
   try {
     const d = await readResponse(await fetch("/api/pipedrive/preview"));
@@ -698,9 +699,11 @@ async function pdPreview(note) {
       try { localStorage.setItem("ls-pd-seen", JSON.stringify(d.plan.map(pdId))); } catch {}
     }
     if (!note) { m.className = "msg ok"; m.textContent = `Preview only, nothing written · pipeline “${d.pipeline}” → stage “${d.stage}”` + (d.missing_fields.length ? ` · not in Pipedrive: ${d.missing_fields.join(", ")}` : ""); }
+    // Every brand-new deal is ticked already: open the page, check, press Write on Pipe.
+    const seenKeys = new Set(_pdKnown); d.plan.forEach((e) => { if (e.status === "create" && !seenKeys.has(pdId(e))) _pdSel.add(pdId(e)); _pdKnown.add(pdId(e)); });
     pdRender(d);
   } catch (e) { m.className = "msg err"; m.textContent = (note ? note + " · " : "") + e.message; }
-  finally { b.disabled = false; }
+  finally { b.disabled = false; _pdLoading = false; }
 }
 const _wrF = { when: "all", date: "" };
 async function pdLoadWritten() {
