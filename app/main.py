@@ -1303,7 +1303,7 @@ def _sync_dest(add_new: bool = True) -> dict:
     if not add_new:
         leads = [l for l in leads if l.get("pushed")]
     out = {"added": 0, "updated": 0, "unchanged": 0, "incomplete": [],
-           "in_review": sum(1 for l in all_leads if l.get("status") == "review"),
+           "in_review": sum(1 for l in all_leads if l.get("status") == "review" and l["id"] > config.PIPEDRIVE_AFTER_LEAD_ID),
            "duplicate_check": len(held)}
     by_id = {l["id"]: l for l in all_leads}
     pending = []

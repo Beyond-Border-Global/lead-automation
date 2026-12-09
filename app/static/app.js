@@ -21,7 +21,7 @@ $("#themeToggle").addEventListener("click", () => {
 });
 
 // ── Router ──────────────────────────────────────────────────────────────────
-const PAGES = { dashboard: "Dashboard", pipeline: "Pipeline", leads: "Leads", review: "Needs review", duplicates: "Duplicates", pipedrive: "Pipedrive", licheck: "LinkedIn check", gtm: "GTM Sheet", written: "Written on Pipedrive", services: "Services" };
+const PAGES = { dashboard: "Dashboard", leads: "Leads", review: "Needs review", duplicates: "Duplicates", pipedrive: "Pipedrive", licheck: "LinkedIn check", gtm: "GTM Sheet", written: "Written on Pipedrive", services: "Services" };
 // "#leads/rejected" opens the Leads page filtered to that status (dashboard tiles link here).
 // "#leads/accepted?ae=Rahul&from=…&to=…" lists the leads behind one AE Workload bar.
 let _statusFilter = "all", _aeF = null;
@@ -350,8 +350,6 @@ async function loadStats() {
   const prov =[["OpenRouter", providers.openrouter], ["Tavily", providers.tavily], ["Firecrawl", providers.firecrawl], ["Apify", providers.apify], ["Sheets", providers.sheets]];
   if (st.scheduler && st.scheduler.enabled) prov.push([`Auto ${Math.round((st.scheduler.interval || 900) / 60)}m`, true]);
   setHTML($("#providers"), prov.map(([n, on]) => `<li class="${on ? "on" : ""}"><span class="dot"></span>${n}</li>`).join(""));
-  $("#pullBtn").hidden = !(providers.sheets && providers.source_sheet);
-  $("#pushBtn").hidden = !(providers.sheets && providers.dest_sheet);
 
   renderAutomation(st.scheduler);
   updatePipeline(st);
