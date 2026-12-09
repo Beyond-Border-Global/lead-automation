@@ -1483,7 +1483,9 @@ def _mark_has_deal_duplicates(plan: dict) -> None:
 @app.get("/api/pipedrive/written")
 def pipedrive_written() -> JSONResponse:
     """History of the leads written to Pipedrive from the Pipedrive page."""
-    return JSONResponse({"written": pipedrive.written(), "domain": config.PIPEDRIVE_DOMAIN})
+    since = gtm.track_from()          # fresh start: only what was written from the handover on
+    return JSONResponse({"written": [e for e in pipedrive.written() if (e.get("at") or 0) >= since],
+                         "domain": config.PIPEDRIVE_DOMAIN})
 
 
 @app.get("/api/pipedrive/export")
@@ -1600,7 +1602,8 @@ def status() -> JSONResponse:
             "sheet_links": _sheet_links(),
             "aes": _ae_names(),
             "aes_on_leave": sorted(distribution.on_leave()),
-            "duplicate_checks": sum(1 for l in db.list_leads() if l.get("dup_of") and l.get("status") != "duplicate"),
+            "duplicate_checks": sum(1 for l in db.list_leads() if l.get("dup_of") and l.get("status") != "duplicate"
+                                    and (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID),
         }
     )
 
@@ -1637,8 +1640,10 @@ def _deal_ids() -> dict[str, int]:
 
 
 @app.get("/api/leads")
-def leads(status: str = "all", full: bool = False) -> JSONResponse:
+def leads(status: str = "all", full: bool = False, fresh: bool = False) -> JSONResponse:
     rows = db.list_leads(status)
+    if fresh:                       # the Review page: only leads since the fresh start
+        rows = [l for l in rows if (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID]
     deals = _deal_ids()
     out = rows if full else [_slim(l) for l in rows]
     for l in out:
@@ -1972,7 +1977,7 @@ def duplicates() -> JSONResponse:
     """Possible duplicates awaiting a human decision, as (existing, new) pairs."""
     pairs = []
     for l in db.list_leads():
-        if l.get("dup_of") and l.get("status") != "duplicate":
+        if l.get("dup_of") and l.get("status") != "duplicate" and (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID:
             other = db.get_lead(l["dup_of"])
             if other:
                 pairs.append({"lead": l, "other": other, "reason": l.get("dup_reason") or ""})

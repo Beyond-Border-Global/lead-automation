@@ -267,7 +267,7 @@ async function loadLeads() {
 wireDateFilter("#leadWhen", "#leadDate", _leadF, () => loadLeads());
 $("#leadStatus").addEventListener("change", (e) => { _aeF = null; location.hash = e.target.value === "all" ? "leads" : `leads/${e.target.value}`; });
 async function loadReview() {
-  const { leads } = await (await fetch("/api/leads?status=review")).json();
+  const { leads } = await (await fetch("/api/leads?status=review&fresh=1")).json();
   $("#reviewCount").textContent = leads.length;
   const w = $("#reviewCards");
   if (!leads.length) { setHTML(w, `<div class="review-empty">Nothing needs review — you're all caught up. 🎉</div>`); return; }
