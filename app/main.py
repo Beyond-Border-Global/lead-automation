@@ -457,21 +457,8 @@ def _locked_sync(add_new: bool = True) -> dict:
     global _last_recount
     with _sync_lock:
         out = _sync_dest(add_new)
-        # Distributed leads get "In Progress" on their row in the source sheet.
-        try:
-            marked = source_status.mark_distributed(_channel_from_tab)["marked"]
-            if marked:
-                out["marked_in_progress"] = marked
-        except Exception as e:  # noqa: BLE001 — must not fail the push
-            out["source_issue"] = f"Lead sheet not marked: {str(e)[:200]}"
-        # The clean values (verified LinkedIn, fuller name, visa, company, AE, …)
-        # replace the old ones on the lead's row in the lead sheet too.
-        try:
-            cleaned = source_writeback.sync(_channel_from_tab, _dest_fields)["written"]
-            if cleaned:
-                out["source_cleaned"] = cleaned
-        except Exception as e:  # noqa: BLE001 — must not fail the push
-            out["source_issue"] = f"Lead sheet not updated: {str(e)[:200]}"
+        # The lead (source) sheet is never written to: no "In Progress", no "Distributed to",
+        # no cleaned values. The team keeps those columns by hand.
         # Review / Rejected tabs: every lead is in the sheet, not only on the dashboard.
         try:
             tabs = _sync_side_tabs()
