@@ -205,12 +205,12 @@ def _lead_day(r) -> _dt.date:
 
 def analytics() -> dict:
     """One compact row per lead for the dashboard charts, which filter by period
-    in the browser: [day, channel, status, fit tier, owner, assigned_at]. `day` is
+    in the browser: [day, channel, status, fit tier, owner, assigned_at, lead id]. `day` is
     the lead's "Date of lead" (else the day LeadSearch picked it up); the AE
     Workload chart uses assigned_at instead. Merged duplicates are left out —
     they're the same person as another lead."""
     with _conn() as conn:
-        rows = conn.execute("SELECT channel, status, screening, owner, lead_date, created_at, assigned_at "
+        rows = conn.execute("SELECT id, channel, status, screening, owner, lead_date, created_at, assigned_at "
                             "FROM leads WHERE status != 'duplicate'").fetchall()
     out = []
     for r in rows:
@@ -221,7 +221,7 @@ def analytics() -> dict:
             except (json.JSONDecodeError, TypeError):
                 tier = None
         out.append([_lead_day(r).isoformat(), r["channel"] or "Not provided", r["status"] or "?",
-                    tier or "", r["owner"] or "", r["assigned_at"]])
+                    tier or "", r["owner"] or "", r["assigned_at"], r["id"]])
     return {"rows": out}
 
 
