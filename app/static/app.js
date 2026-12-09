@@ -669,7 +669,7 @@ function pdRender(d) {
   const synced = d.plan.length - todo.length;
   setHTML($("#pdSynced"), synced ? `${synced} lead(s) already synced and unchanged are hidden here: see <a href="#written">Written on Pipedrive</a>.` : "");
   const shown = todo.filter((e) => pdMatch(e));
-  setHTML($("#pdRows"), shown.map((e) => `<tr><td>${_PD_WRITABLE.has(e.status) ? `<input type="checkbox" class="pd-pick" data-id="${esc(pdId(e))}"${_pdSel.has(pdId(e)) ? " checked" : ""} />` : ""}</td><td>${e.row}</td><td><b>${esc(e.name)}</b>${_pdNew.has(pdId(e)) ? '<span class="pd-new">NEW</span>' : ""}<div class="subtle">${esc(e.email)}${e.day ? " · " + esc(e.day) : ""}${e.source ? " · " + esc(e.source) : ""}</div></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
+  setHTML($("#pdRows"), shown.map((e) => `<tr><td>${_PD_WRITABLE.has(e.status) ? `<input type="checkbox" class="pd-pick" data-id="${esc(pdId(e))}"${_pdSel.has(pdId(e)) ? " checked" : ""} />` : ""}</td><td>${e.row}</td><td><b>${esc(e.name)}</b>${_pdNew.has(pdId(e)) ? '<span class="pd-new">NEW</span>' : ""}<div class="subtle">${esc(e.email)}${(e.linkedin || "").toLowerCase().startsWith("http") ? ` · <a href="${esc(e.linkedin)}" target="_blank" rel="noopener">LinkedIn</a>` : ""}${e.day ? " · " + esc(e.day) : ""}${e.source ? " · " + esc(e.source) : ""}</div></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
     <td><span class="pd-tag pd-${e.status}">${_PD_LABEL[e.status] || e.status}</span>${pdWhat(e)}</td></tr>`).join("")
     || `<tr><td colspan="6" class="empty">${!d.plan.length ? "The Pipedrive sheet is empty." : !todo.length ? "Everything in the sheet is already synced. 🎉" : "No leads match these filters."}</td></tr>`);
   const nNew = base.filter((e) => e.status === "create").length, nLink = base.filter((e) => e.status === "link").length;
@@ -767,6 +767,7 @@ $("#pdWriteBtn").addEventListener("click", async () => {
     const note = `Written to Pipedrive: ${picks.length - bad} lead(s)` + (bad ? `, ${bad} failed` : "") + " · details on the “Written on Pipedrive” page";
     m.className = bad ? "msg err" : "msg ok"; m.textContent = note;
     pdLoadWritten();
+setInterval(() => { if (location.hash === "#pipedrive" && !document.hidden && !_pdLoading) pdPreview("auto"); }, 60000);   // new deals appear by themselves
     _pdSel.clear();
     await pdPreview(note);          // refresh the list: written leads drop out of it
   } catch (e) { m.className = "msg err"; m.textContent = e.message; pdPicked(); $("#pdPreviewBtn").disabled = false; }
