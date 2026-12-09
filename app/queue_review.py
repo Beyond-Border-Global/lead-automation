@@ -128,7 +128,7 @@ def judge(lead: dict) -> dict:
     spam = j.get("spam") is True
     reason = str(j.get("reason") or "").strip()
     given = str(j.get("given_link") or "").lower()
-    action = "reject" if spam and conf >= 0.9 else "leave"
+    action = "leave"            # the agent never rejects anyone: it only suggests (agent_note); a person decides
     return {"action": action, "suggest": suggest if suggest in ("accept", "reject", "unsure") else "unsure",
             "verdict": suggest, "given_link": given, "spam": spam,
             "other_person": j.get("other_person") is True, "confidence": conf,

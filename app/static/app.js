@@ -79,7 +79,7 @@ async function uploadFile(file) {
   }
 }
 $("#runBtn").addEventListener("click", async () => { const b = $("#runBtn"); b.disabled = true; try { const d = await readResponse(await fetch("/api/run", { method: "POST" })); $("#uploadMsg").className = "msg ok"; $("#uploadMsg").textContent = `Processing ${d.queued} queued leads…`; startPolling(); } catch (e) { $("#uploadMsg").className = "msg err"; $("#uploadMsg").textContent = e.message; } finally { setTimeout(() => (b.disabled = false), 1500); } });
-$("#resetBtn").addEventListener("click", async () => { if (!confirm("Delete all leads and results?")) return; await fetch("/api/reset", { method: "POST" }); refresh(); });
+$("#resetBtn")?.addEventListener("click", async () => { if (!confirm("Delete all leads and results?")) return; await fetch("/api/reset", { method: "POST" }); refresh(); });
 $("#pullBtn").addEventListener("click", async () => { const m = $("#uploadMsg"); m.className = "msg"; m.textContent = "Pulling leads…"; try { const d = await readResponse(await fetch("/api/sheets/pull", { method: "POST" })); const bd = d.tabs ? " (" + Object.entries(d.tabs).map(([t, n]) => `${t}: ${n}`).join(", ") + ")" : ""; m.className = "msg ok"; m.textContent = `Pulled ${d.inserted} leads${bd}.`; refresh(); } catch (e) { m.className = "msg err"; m.textContent = e.message; } });
 $("#pushBtn").addEventListener("click", async () => {
   const m = $("#uploadMsg");
@@ -91,7 +91,7 @@ $("#pushBtn").addEventListener("click", async () => {
     m.textContent = (parts.length ? `Sheet synced — ${parts.join(", ")}` : "Sheet already up to date") + ` · ${d.unchanged || 0} unchanged` + (d.in_review ? ` · ${d.in_review} in review not pushed (accept or reject them first)` : "") + "." + ((d.incomplete || []).length ? ` Held back, incomplete: ${d.incomplete.join("; ")}.` : "") + (d.report && d.report.changed ? ` GTM report: ${d.report.changed} cell(s) recounted.` : "") + (d.marked_in_progress ? ` ${d.marked_in_progress} lead(s) marked In Progress in the lead sheet.` : "") + (d.source_issue ? ` ${d.source_issue}` : "") + (d.report_issue ? ` GTM report issue: ${d.report_issue}` : "");
   } catch (e) { m.className = "msg err"; m.textContent = e.message; }
 });
-$("#baselineBtn").addEventListener("click", async () => { if (!confirm("Mark ALL current source rows as seen (skip them)?")) return; const m = $("#uploadMsg"); m.className = "msg"; m.textContent = "Baselining…"; try { const d = await readResponse(await fetch("/api/sheets/baseline", { method: "POST" })); m.className = "msg ok"; m.textContent = `Baselined ${d.baselined} rows.`; } catch (e) { m.className = "msg err"; m.textContent = e.message; } });
+$("#baselineBtn")?.addEventListener("click", async () => { if (!confirm("Mark ALL current source rows as seen (skip them)?")) return; const m = $("#uploadMsg"); m.className = "msg"; m.textContent = "Baselining…"; try { const d = await readResponse(await fetch("/api/sheets/baseline", { method: "POST" })); m.className = "msg ok"; m.textContent = `Baselined ${d.baselined} rows.`; } catch (e) { m.className = "msg err"; m.textContent = e.message; } });
 
 // ── Pipeline animation ──────────────────────────────────────────────────────
 const STAGE_NODE = { extracting: 2, querying: 3, searching: 4, matching: 5, "scraping profile": 6, screening: 7, done: 8, provided: 8, no_linkedin: 8 };
@@ -207,8 +207,8 @@ function renderStatusBar() {
 
 // AE view (from an AE Workload bar): that AE's accepted leads assigned in the
 // bar's period — the same rule the chart counts by, so the numbers match.
-const _LEAD_HEAD = `<tr><th>#</th><th>Name</th><th>Channel</th><th>Status</th><th>Top match</th><th>Fit</th><th>AE</th><th></th></tr>`;
-const _AE_HEAD = `<tr><th>#</th><th>Name</th><th>Email</th><th>Phone</th><th>LinkedIn</th><th>Channel</th><th>Visa</th><th>Assigned</th><th>Fit</th><th>Pipedrive deal</th><th></th></tr>`;
+const _LEAD_HEAD = `<tr><th>#</th><th>Name</th><th>Channel</th><th>Status</th><th>Top match</th><th>AE</th><th></th></tr>`;
+const _AE_HEAD = `<tr><th>#</th><th>Name</th><th>Email</th><th>Phone</th><th>LinkedIn</th><th>Channel</th><th>Visa</th><th>Assigned</th><th>Pipedrive deal</th><th></th></tr>`;
 function _aeMatches(l) {
   if (l.status !== "accepted" || l.owner !== _aeF.ae || !l.assigned_at) return false;
   const d = _tsDay(l.assigned_at); return (!_aeF.from || d >= _aeF.from) && (!_aeF.to || d <= _aeF.to);
@@ -217,7 +217,7 @@ function _linkedinOf(l) { const u = (l.chosen || {}).url || ""; return u.include
 function renderAeRows(shown, domain) {
   const tb = $("#leadRows");
   $("#leadShown").textContent = `${shown.length} lead${shown.length === 1 ? "" : "s"} · by date assigned`;
-  if (!shown.length) { setHTML(tb, `<tr><td colspan="11" class="empty">No accepted leads assigned to ${esc(_aeF.ae)} in this period${_chanFilter === "all" ? "" : " on this channel"}.</td></tr>`); return; }
+  if (!shown.length) { setHTML(tb, `<tr><td colspan="10" class="empty">No accepted leads assigned to ${esc(_aeF.ae)} in this period${_chanFilter === "all" ? "" : " on this channel"}.</td></tr>`); return; }
   const link = (u, t) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : '<span class="sub">—</span>';
   const rows = [...shown].sort((a, b) => b.assigned_at - a.assigned_at).map((l) => { const li = _linkedinOf(l); return `<tr>
     <td class="sub">${l.id}</td>
@@ -228,7 +228,6 @@ function renderAeRows(shown, domain) {
     <td>${l.channel ? `<span class="chip">${esc(l.channel)}</span>` : '<span class="sub">—</span>'}</td>
     <td>${l.visa ? esc(l.visa) : '<span class="sub">—</span>'}</td>
     <td class="sub">${new Date(l.assigned_at * 1000).toLocaleDateString([], { day: "numeric", month: "short" })}</td>
-    <td>${tierChip(l.screening)}</td>
     <td>${l.deal_id && domain ? link(`https://${domain}.pipedrive.com/deal/${l.deal_id}`, `Deal #${l.deal_id} ↗`) : '<span class="sub" title="Not written to Pipedrive yet">not in Pipedrive yet</span>'}</td>
     <td><button class="link-btn" data-open="${l.id}">Details ▸</button></td></tr>`; }).join("");
   if (setHTML(tb, rows)) wireRowButtons(tb);
@@ -240,7 +239,7 @@ async function loadLeads() {
   _rescreening = leads.some((l) => l.screening && l.screening.note === "Screening this LinkedIn profile…");
   if (_rescreening) startPolling();
   const tb = $("#leadRows");
-  if (!leads.length) { setHTML(tb, `<tr><td colspan="8" class="empty">No leads yet — upload a CSV or pull from your sheet.</td></tr>`); return; }
+  if (!leads.length) { setHTML(tb, `<tr><td colspan="7" class="empty">No leads yet — upload a CSV or pull from your sheet.</td></tr>`); return; }
   _ownerById = Object.fromEntries(leads.map((x) => [x.id, x.owner]));
   const _dupTargets = new Set(leads.filter((x) => x.dup_of && x.status !== "duplicate").map((x) => x.dup_of));
   // Channel chips count what the status and date filters leave, so they match the table.
@@ -255,14 +254,13 @@ async function loadLeads() {
   $("#leadWhen").hidden = $("#leadDate").hidden = !!_aeF;
   if (_aeF) { renderAeRows(shown, pd_domain); return; }
   $("#leadShown").textContent = `${shown.length} lead${shown.length === 1 ? "" : "s"}` + (_leadF.when === "all" ? "" : _statusFilter === "rejected" ? " · by date rejected" : " · by date it came in");
-  if (!shown.length) { setHTML(tb, `<tr><td colspan="8" class="empty">No ${_statusFilter === "all" ? "" : esc(_statusFilter) + " "}${_chanFilter === "all" ? "" : esc(_CHAN_LABEL[_chanFilter] || _chanFilter) + " "}leads${_leadF.when === "all" ? "" : " for this date"}.</td></tr>`); return; }
+  if (!shown.length) { setHTML(tb, `<tr><td colspan="7" class="empty">No ${_statusFilter === "all" ? "" : esc(_statusFilter) + " "}${_chanFilter === "all" ? "" : esc(_CHAN_LABEL[_chanFilter] || _chanFilter) + " "}leads${_leadF.when === "all" ? "" : " for this date"}.</td></tr>`); return; }
   if (setHTML(tb, shown.map((l) => `<tr>
     <td class="sub">${l.id}</td>
     <td class="name-cell">${esc(l.name || "—")}<div class="sub">${esc(l.email || "")}</div></td>
     <td>${l.channel ? `<span class="chip">${esc(l.channel)}</span>` : '<span class="sub">—</span>'}</td>
     <td>${l.status === "duplicate" ? (l.prior_status && l.prior_status !== "queued" ? badge(l.prior_status) : '<span class="badge duplicate">merged on arrival</span>') : badge(l.status, l.stage)}${l.dup_of && l.status !== "duplicate" ? `<div><span class="dup-flag" title="${esc(l.dup_reason || "")}">possible duplicate of #${l.dup_of}</span></div>` : _dupTargets.has(l.id) ? `<div><span class="dup-flag">possible duplicate — check Duplicates</span></div>` : ""}${l.status === "duplicate" && l.merged_into ? `<div class="sub dup-merged">duplicate · merged into #${l.merged_into}</div>` : ""}${l.status === "rejected" ? `<div class="sub">rejected ${new Date((l.rejected_at || l.updated_at) * 1000).toLocaleDateString([], { day: "numeric", month: "short" })}</div>` : ""}</td>
     <td>${topMatch(l)}</td>
-    <td>${tierChip(l.screening)}</td>
     <td>${aeCell(l)}</td>
     <td>${rowActions(l)}</td></tr>`).join(""))) wireRowButtons(tb);
 }
@@ -274,7 +272,7 @@ async function loadReview() {
   const w = $("#reviewCards");
   if (!leads.length) { setHTML(w, `<div class="review-empty">Nothing needs review — you're all caught up. 🎉</div>`); return; }
   if (setHTML(w, leads.map((l) => { const ch = l.chosen || (l.candidates || [])[0] || {}; const label = SOURCE_LABELS[ch.source_type] || ch.source_type || "—"; return `<div class="review-card">
-    <div class="rc-row"><h4>${esc(l.name || "Lead #" + l.id)}</h4>${tierChip(l.screening)}</div>
+    <div class="rc-row"><h4>${esc(l.name || "Lead #" + l.id)}</h4></div>
     <div class="rc-meta">${esc(l.company || l.email || "")}${l.owner ? " · AE: " + esc(l.owner) : ""}</div>
     <div><div class="tm-label">${esc(label)}</div>${ch.url ? `<a class="rc-url" href="${ch.url}" target="_blank" rel="noopener">${esc(prettyUrl(ch.url))}</a>` : ""}</div>
     <div class="cand-reason">${esc((l.reasoning || "").slice(0, 180))}</div>
@@ -347,12 +345,12 @@ async function loadStats() {
     <div class="t-row"><span class="t-title">${t.title}</span>${t.badge}</div>
     <div class="t-num">${t.num}</div>
     <div class="t-row2"><span class="t-sub">${t.sub}</span><span class="spark-slot">${_spark}</span></div></div></a>`).join(""));
-  const prov =[["OpenRouter", providers.openrouter], ["Tavily", providers.tavily], ["Firecrawl", providers.firecrawl], ["Apify", providers.apify], ["Screening", providers.screening], ["Sheets", providers.sheets]];
+  const prov =[["OpenRouter", providers.openrouter], ["Tavily", providers.tavily], ["Firecrawl", providers.firecrawl], ["Apify", providers.apify], ["Sheets", providers.sheets]];
   if (st.scheduler && st.scheduler.enabled) prov.push([`Auto ${Math.round((st.scheduler.interval || 900) / 60)}m`, true]);
   setHTML($("#providers"), prov.map(([n, on]) => `<li class="${on ? "on" : ""}"><span class="dot"></span>${n}</li>`).join(""));
   $("#pullBtn").hidden = !(providers.sheets && providers.source_sheet);
   $("#pushBtn").hidden = !(providers.sheets && providers.dest_sheet);
-  $("#baselineBtn").hidden = !(providers.sheets && providers.source_sheet);
+
   renderAutomation(st.scheduler);
   updatePipeline(st);
   const cycle = !!(st.scheduler && st.scheduler.running);
@@ -487,7 +485,7 @@ function _span(r) {                   // [first day, last day] of a period; week
   if (r === "all") return [null, _dayAgo(0)];
   return [_dayAgo(+r - 1), _dayAgo(0)];
 }
-const _range = { channels: "7", outcomes: "7", tiers: "7", owners: "7", time: "7" };
+const _range = { channels: "7", outcomes: "7", owners: "7", time: "7" };
 try { Object.assign(_range, JSON.parse(localStorage.getItem("ls-ranges") || "{}")); } catch {}
 Object.keys(_range).forEach((k) => { if (!_RANGES.some(([v]) => v === _range[k])) _range[k] = "7"; });
 document.querySelectorAll(".range-sel").forEach((s) => {
@@ -520,7 +518,6 @@ function drawAnalytics() {
   if (!_anRows) return;
   const barOf = (m) => { const k = Object.keys(m).sort((x, y) => m[y] - m[x]); return _bar(k.length ? k : ["—"], k.length ? k.map((x) => m[x]) : [0]); };
   _draw("chChannels", barOf(_tally(_inRange("channels"), 1)));
-  _draw("chTiers", barOf(_tally(_inRange("tiers"), 3)));
   const [oFrom, oTo] = _span(_range.owners);
   const assigned = _anRows.filter((x) => { if (x[2] !== "accepted" || !x[5]) return false; const d = _tsDay(x[5]); return (!oFrom || d >= oFrom) && d <= oTo; });
   const ownerTally = _tally(assigned, 4);
@@ -572,7 +569,7 @@ async function openDrawer(id) {
       <div class="cand-reason">${esc(c.reasoning || "")}</div>${rv ? `<div class="rc-actions"><button class="mini ok" data-choose="${i}">Select this match</button></div>` : ""}</div>`; }).join("") || '<p class="sub">No candidates.</p>';
   const kv = (k, v) => v ? `<span class="k">${k}</span><span>${esc(v)}</span>` : "";
   const hs = scr.tier || scr.answer || scr.note || scr.error;
-  const screen = hs ? `<h3>Screening verdict (RAG fit-eval)</h3>${scr.tier ? `<div class="sub" style="margin-bottom:8px"><span class="tier ${esc(scr.tier)}">${esc(scr.tier)}</span> ${esc(scr.confidence || "")}</div>` : ""}<div class="kv">${kv("Best path", scr.best_path)}${kv("Backup path", scr.backup_path)}${kv("Key strength", scr.key_strength)}${kv("Red flag", scr.red_flag)}${kv("Flip trigger", scr.flip_trigger)}${kv("Matched cases", scr.matched_cases)}${kv("Note", scr.note)}${kv("Error", scr.error)}</div>${scr.answer ? `<div class="cand-reason" style="white-space:pre-wrap;margin-top:8px">${esc(scr.answer)}</div>` : ""}` : "";
+  const screen = "" && hs ? `<h3>Screening verdict (RAG fit-eval)</h3>${scr.tier ? `<div class="sub" style="margin-bottom:8px"><span class="tier ${esc(scr.tier)}">${esc(scr.tier)}</span> ${esc(scr.confidence || "")}</div>` : ""}<div class="kv">${kv("Best path", scr.best_path)}${kv("Backup path", scr.backup_path)}${kv("Key strength", scr.key_strength)}${kv("Red flag", scr.red_flag)}${kv("Flip trigger", scr.flip_trigger)}${kv("Matched cases", scr.matched_cases)}${kv("Note", scr.note)}${kv("Error", scr.error)}</div>${scr.answer ? `<div class="cand-reason" style="white-space:pre-wrap;margin-top:8px">${esc(scr.answer)}</div>` : ""}` : "";
   $("#drawerBody").innerHTML = `<h2>${esc(lead.name || "Lead #" + lead.id)}</h2>
     <div class="sub">${badge(lead.status, lead.stage)}${lead.channel ? ` · ${esc(lead.channel)}` : ""}</div>
     ${lead.status === "duplicate" ? `<div class="dup-note">${lead.prior_status && lead.prior_status !== "queued" ? `Was <b>${esc(lead.prior_status)}</b>, then merged` : "Merged on arrival"} into lead #${lead.merged_into} (${esc(lead.dup_reason || "")}). Change this person's AE on the Leads table or in lead #${lead.merged_into}.</div>` : `<div class="ae-pick"><span class="k">AE</span><select id="aeSelect"><option value="">${lead.owner ? "" : "— not assigned yet —"}</option>${_aes.map((a) => `<option ${a === lead.owner ? "selected" : ""}>${esc(a)}</option>`).join("")}</select><span id="aeMsg" class="sub"></span></div>`}
