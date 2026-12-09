@@ -428,7 +428,7 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
 
         # Step 8 — decide (LinkedIn-priority logic; returns the chosen profile)
         status, confidence, reasoning, chosen = decide(candidates)
-        if not config.QUALIFY_LEADS and not recheck:
+        if not config.QUALIFY_LEADS:
             # No qualification: every lead is accepted with the verified
             # LinkedIn, else the closest one found (else none).
             confidence, reasoning, chosen = best_profile(candidates)
