@@ -37,7 +37,7 @@ function setPage(hash) {
   }
   document.querySelectorAll(".page").forEach((s) => (s.hidden = s.dataset.page !== p));
   document.querySelectorAll(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.page === p));
-  if (p === "pipedrive" && typeof pdPreview === "function" && !_pdLoading) pdPreview("auto");   // the list is already there when you open the page
+  if (p === "pipedrive") setTimeout(() => { if (typeof pdPreview === "function" && !_pdLoading) pdPreview("auto"); }, 0);   // after the script has fully loaded   // the list is already there when you open the page
 }
 window.addEventListener("hashchange", () => setPage(location.hash.slice(1)));
 
@@ -617,7 +617,8 @@ loadStats().then((r) => { if (r) startPolling(); });
 const _PD_LABEL = { create: "New deal", link: "Has a deal already: marked duplicate, no new deal", update: "Changed — update", unchanged: "Up to date", skipped: "Not ready", error: "Error" };
 const _PD_DONE = { create: "Deal created", link: "Linked", update: "Updated", error: "Error" };
 const _PD_WRITABLE = new Set(["create", "link", "update"]);
-let _pdPlan = null, _pdLoading = false;
+var _pdLoading = false;
+let _pdPlan = null;
 // Segments + filters. The selection is kept by lead (row|key), so switching a
 // segment or filter never loses what's ticked; Write on Pipe writes all of it.
 const _pdSel = new Set(), _pdF = { seg: "all", when: "all", date: "", ae: "all", source: "all", newOnly: false };
