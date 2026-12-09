@@ -524,7 +524,9 @@ function drawAnalytics() {
   _draw("chTiers", barOf(_tally(_inRange("tiers"), 3)));
   const [oFrom, oTo] = _span(_range.owners);
   const assigned = _anRows.filter((x) => { if (x[2] !== "accepted" || !x[5]) return false; const d = _tsDay(x[5]); return (!oFrom || d >= oFrom) && d <= oTo; });
-  const owners = barOf(_tally(assigned, 4));
+  const ownerTally = _tally(assigned, 4);
+  if (_aes.length) for (const k of Object.keys(ownerTally)) if (!_aes.includes(k)) delete ownerTally[k];   // AEs who left aren't shown
+  const owners = barOf(ownerTally);
   owners.options.onClick = (_e, els, chart) => {
     const ae = els.length && chart.data.labels[els[0].index];
     if (!ae || ae === "—") return;

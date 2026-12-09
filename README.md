@@ -50,8 +50,8 @@ Rules, in priority order ([`app/pipeline/distribution.py`](app/pipeline/distribu
 | Lead | Goes to | Setting |
 |---|---|---|
 | LATAM (phone code / country) | Agustina, Rocio, Juline | `AE_LATAM` |
-| Pilot (by profession) | Rahul | `AE_PILOT` |
-| Everyone else | Vansh, Rahul, Agustina, Rocio, Juline | `AE_ROUND_ROBIN` |
+| Pilot (by profession) | nobody (uses the normal rotation) | `AE_PILOT` |
+| Everyone else | Vansh, Agustina, Rocio, Juline (Rahul Bamal left 9 Dec 2026; `REMOVED_AES` in config.py keeps him out) | `AE_ROUND_ROBIN` |
 | Already has a Pipedrive deal | that deal's AE (uses no turn) | — |
 
 All three groups share one rotation, so totals stay level. Untick an AE under

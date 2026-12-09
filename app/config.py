@@ -93,9 +93,15 @@ def _get_list(name: str, default: str) -> list[str]:
 
 
 # AE lead distribution (Owner column). "Tina" = Agustina.
-AE_ROUND_ROBIN = _get_list("AE_ROUND_ROBIN", "Vansh,Rahul,Agustina,Rocio,Juline")
-AE_LATAM = _get_list("AE_LATAM", "Agustina,Rocio,Juline")   # LATAM round-robin (Tina/Rocio/Juline)
-AE_PILOT = _get("AE_PILOT", "Rahul")                 # pilots (profession) -> Rahul
+# REMOVED_AES: people who left. They never get a lead, whatever AE_ROUND_ROBIN /
+# AE_LATAM / AE_PILOT / AE_DIRECTORY say (even if a server setting still lists
+# them), and they're hidden from the dashboard. Their old leads keep their name
+# (and AE_DIRECTORY entry) so the history and the sheets still read correctly.
+# Rahul Bamal left on 9 Dec 2026.
+REMOVED_AES = {"rahul"}
+AE_ROUND_ROBIN = [n for n in _get_list("AE_ROUND_ROBIN", "Vansh,Agustina,Rocio,Juline") if n.lower() not in REMOVED_AES]
+AE_LATAM = [n for n in _get_list("AE_LATAM", "Agustina,Rocio,Juline") if n.lower() not in REMOVED_AES]   # LATAM round-robin (Tina/Rocio/Juline)
+AE_PILOT = "" if _get("AE_PILOT", "").lower() in REMOVED_AES else _get("AE_PILOT", "")   # pilots (profession): nobody now, so they use the normal rotation
 
 
 def _get_directory(name: str, default: str) -> dict[str, tuple[str, str]]:
