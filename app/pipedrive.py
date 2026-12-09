@@ -184,6 +184,24 @@ def _rows() -> list[dict]:
     return out
 
 
+def _after_cutoff(rows: list[dict]) -> list[dict]:
+    """Only the sheet rows of leads the app got after the ones handled by hand
+    (lead id above PIPEDRIVE_AFTER_LEAD_ID). Everything earlier already has its
+    deal. A row that matches no such lead (by email or phone) is left out."""
+    cut = config.PIPEDRIVE_AFTER_LEAD_ID
+    if not cut:
+        return rows
+    emails, phones = set(), set()
+    for l in db.list_leads():
+        if (l.get("id") or 0) > cut:
+            if l.get("email"):
+                emails.add(l["email"].strip().lower())
+            if len(_digits(l.get("phone", ""))) >= 7:
+                phones.add(_digits(l["phone"])[-9:])
+    return [r for r in rows if r.get("email", "").lower() in emails
+            or (len(_digits(r.get("number", ""))) >= 7 and _digits(r["number"])[-9:] in phones)]
+
+
 def _row_key(r: dict) -> str:
     if r.get("email"):
         return r["email"].lower()
@@ -237,7 +255,7 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
 
     plan, counts = [], {"create": 0, "link": 0, "update": 0, "unchanged": 0, "skipped": 0, "error": 0}
     wanted = {int(o["row"]): o.get("key", "") for o in only or []}
-    rows = _rows()
+    rows = _after_cutoff(_rows())
     if only is not None:
         stale = [n for n, k in wanted.items()
                  if not any(r["_row"] == n and _row_key(r) == k for r in rows)]
