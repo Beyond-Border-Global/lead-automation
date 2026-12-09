@@ -395,10 +395,8 @@ function _lastRunText(l) {
   if (l.added || l.updated) p.push(`sheet: ${l.added || 0} added, ${l.updated || 0} updated`);
   else if (l.added == null) p.push("not pushed (push paused)");
   if (l.in_review) p.push(`${l.in_review} awaiting review`);
-  if (l.report && l.report.changed) p.push(`GTM report: ${l.report.changed} cell(s) recounted`);
   if (l.marked_in_progress) p.push(`${l.marked_in_progress} marked In Progress`);
   if (l.source_cleaned) p.push(`${l.source_cleaned} cell(s) cleaned in the lead sheet`);
-  if (l.report_issue) p.push(`GTM report issue: ${l.report_issue}`);
   if (l.incomplete) p.push(`${l.incomplete} incomplete held back`);
   return `last run ${_ago(l.finished)}${l.trigger === "manual" ? " (resumed)" : ""}: ${p.join(" · ") || "nothing new"}`;
 }
@@ -433,9 +431,8 @@ function renderAutomation(a) {
   const part = (label, paused) => `${label} <b class="${paused ? "st-off" : "st-on"}">${paused ? "paused" : "on"}</b>`;
   const title = both ? "<b>Automation paused</b>" : !a.paused && !a.push_paused ? "<b>Automation on</b>" : "<b>Automation partly on</b>";
   const when = both ? (a.running ? " · finishing the current cycle…" : "") : ` · every ${min} min · <span id="autoNext">${a.running ? "running now…" : ""}</span>`;
-  setHTML(el, `${toggle("pull", a.paused)}${toggle("push", a.push_paused)}${pipe}<span class="auto-dot ${both ? "paused" : "on"}"></span>${title}${when}` +
-    `<span class="sub">${part("pull", a.paused)} · ${part("push to sheet", a.push_paused)}${a.push_paused ? " — use ↑ Push" : ""} · ${a.pipe_hold ? `new deals to Pipedrive <b class="st-off">on hold</b>` : part("new deals to Pipedrive", a.pipe_paused)}${a.pipe_paused || a.pipe_hold ? "" : ` at ${esc((a.pipe_times || []).join(" & "))} IST`}</span>` +
-    (a.pipe_last ? `<span class="sub">${esc(_pipeLastText(a.pipe_last))}</span>` : "") +
+  setHTML(el, `${toggle("pull", a.paused)}${toggle("push", a.push_paused)}<span class="auto-dot ${both ? "paused" : "on"}"></span>${title}${when}` +
+    `<span class="sub">${part("pull", a.paused)} · ${part("push to sheet", a.push_paused)}${a.push_paused ? " — use ↑ Push" : ""}</span>` +
     `<span class="sub">${esc(_lastRunText(a.last))}</span>${disk}`);
   tickAutomation();
 }
