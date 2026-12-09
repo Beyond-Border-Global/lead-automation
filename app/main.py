@@ -1607,7 +1607,9 @@ def status() -> JSONResponse:
 
 @app.get("/api/analytics")
 def analytics() -> JSONResponse:
-    return JSONResponse(db.analytics())
+    # since_id: the dashboard counts only leads the agent has handled since the handover
+    # (the Leads page still lists everything).
+    return JSONResponse({**db.analytics(), "since_id": config.PIPEDRIVE_AFTER_LEAD_ID})
 
 
 _LIST_DROP = ("extracted", "queries", "pushed_row")

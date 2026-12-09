@@ -210,7 +210,7 @@ function renderStatusBar() {
 const _LEAD_HEAD = `<tr><th>#</th><th>Name</th><th>Channel</th><th>Status</th><th>Top match</th><th>AE</th><th></th></tr>`;
 const _AE_HEAD = `<tr><th>#</th><th>Name</th><th>Email</th><th>Phone</th><th>LinkedIn</th><th>Channel</th><th>Visa</th><th>Assigned</th><th>Pipedrive deal</th><th></th></tr>`;
 function _aeMatches(l) {
-  if (l.status !== "accepted" || l.owner !== _aeF.ae || !l.assigned_at) return false;
+  if (l.status !== "accepted" || l.owner !== _aeF.ae || !l.assigned_at || l.id <= _sinceId) return false;
   const d = _tsDay(l.assigned_at); return (!_aeF.from || d >= _aeF.from) && (!_aeF.to || d <= _aeF.to);
 }
 function _linkedinOf(l) { const u = (l.chosen || {}).url || ""; return u.includes("linkedin.com") ? u : (l.linkedin || ""); }
@@ -334,12 +334,14 @@ async function loadStats() {
   renderTeam(st.aes || [], st.aes_on_leave || []);
   renderSheetLinks(st.sheet_links || []);
   $("#dupCount").textContent = st.duplicate_checks || 0;
-  const tot = stats.total || 0, pct = (n) => (tot ? ((n / tot) * 100).toFixed(1) + "%" : "0%");
+  const wk = _anRows ? _inRange("tiles") : [], cnt = (s) => wk.filter((x) => x[2] === s).length;   // this week (or the chosen period), not all time
+  const tot = wk.length, pct = (n) => (tot ? ((n / tot) * 100).toFixed(1) + "%" : "0%");
+  const per = (_RANGES.find(([v]) => v === _range.tiles) || ["", "This week"])[1];
   const tiles = [
-    { c: "total", ic: ICONS.people, title: "Total Leads", badge: `<span id="trendTotal" class="${_trend.cls}">${_trend.text}</span>`, num: tot, sub: `${stats.queued || 0} queued · ${stats.processing || 0} processing` },
-    { c: "accepted", ic: ICONS.check, title: "Accepted", badge: `<span class="trend up">${pct(stats.accepted || 0)}</span>`, num: stats.accepted || 0, sub: "of total" },
-    { c: "review", ic: ICONS.clock, title: "In Review", badge: `<span class="trend">${pct(stats.review || 0)}</span>`, num: stats.review || 0, sub: "of total" },
-    { c: "rejected", ic: ICONS.x, title: "Rejected", badge: `<span class="trend down">${pct(stats.rejected || 0)}</span>`, num: stats.rejected || 0, sub: "of total" },
+    { c: "total", ic: ICONS.people, title: "Total Leads", badge: `<span id="trendTotal" class="${_trend.cls}">${_trend.text}</span>`, num: tot, sub: `${per} · ${stats.queued || 0} queued · ${stats.processing || 0} processing` },
+    { c: "accepted", ic: ICONS.check, title: "Accepted", badge: `<span class="trend up">${pct(cnt("accepted"))}</span>`, num: cnt("accepted"), sub: "of total" },
+    { c: "review", ic: ICONS.clock, title: "In Review", badge: `<span class="trend">${pct(cnt("review"))}</span>`, num: cnt("review"), sub: "of total" },
+    { c: "rejected", ic: ICONS.x, title: "Rejected", badge: `<span class="trend down">${pct(cnt("rejected"))}</span>`, num: cnt("rejected"), sub: "of total" },
   ];
   setHTML($("#stats"), tiles.map((t) => `<a class="panel tile ${t.c} tile-link" href="#leads/${t.c === "total" ? "all" : t.c}" title="Show ${t.c === "total" ? "all" : t.c} leads"><div class="ic">${t.ic}</div><div class="body">
     <div class="t-row"><span class="t-title">${t.title}</span>${t.badge}</div>
@@ -468,7 +470,7 @@ function _line(labels, data) { return { type: "line", data: { labels, datasets: 
 function _donut(data, colors) { return { type: "doughnut", data: { labels: ["Accepted", "In Review", "Rejected"], datasets: [{ data, backgroundColor: colors, borderColor: cssVar("--panel"), borderWidth: 3 }] }, options: { responsive: true, maintainAspectRatio: false, cutout: "70%", plugins: { legend: { display: false } } } }; }
 // Each chart has its own period (remembered per browser). Rows come per lead:
 // [day, channel, status, tier, owner]; day = the lead's date.
-let _anRows = null;
+let _anRows = null, _sinceId = 0;
 // Periods offered on every chart (and in the toolbar, for all charts at once).
 const _RANGES = [["today", "Today"], ["yesterday", "Yesterday"], ["3", "Last 3 days"], ["7", "Last 7 days"],
   ["14", "Last 14 days"], ["30", "Last 30 days"], ["week", "This week"], ["lastweek", "Last week"],
@@ -485,13 +487,13 @@ function _span(r) {                   // [first day, last day] of a period; week
   if (r === "all") return [null, _dayAgo(0)];
   return [_dayAgo(+r - 1), _dayAgo(0)];
 }
-const _range = { channels: "7", outcomes: "7", owners: "7", time: "7" };
-try { Object.assign(_range, JSON.parse(localStorage.getItem("ls-ranges") || "{}")); } catch {}
-Object.keys(_range).forEach((k) => { if (!_RANGES.some(([v]) => v === _range[k])) _range[k] = "7"; });
+const _range = { tiles: "week", channels: "week", outcomes: "week", owners: "week", time: "week" };   // the dashboard shows this week unless you pick another period
+try { Object.assign(_range, JSON.parse(localStorage.getItem("ls-ranges2") || "{}")); } catch {}
+Object.keys(_range).forEach((k) => { if (!_RANGES.some(([v]) => v === _range[k])) _range[k] = "week"; });
 document.querySelectorAll(".range-sel").forEach((s) => {
   s.innerHTML = _RANGES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
-  s.value = _range[s.dataset.chart] || "7";
-  s.addEventListener("change", () => { _range[s.dataset.chart] = s.value; try { localStorage.setItem("ls-ranges", JSON.stringify(_range)); } catch {} syncRangeAll(); drawAnalytics(); });
+  s.value = _range[s.dataset.chart] || "week";
+  s.addEventListener("change", () => { _range[s.dataset.chart] = s.value; try { localStorage.setItem("ls-ranges2", JSON.stringify(_range)); } catch {} syncRangeAll(); drawAnalytics(); loadStats(); });
 });
 $("#rangeAll").innerHTML = _RANGES.map(([v, l]) => `<option value="${v}">All charts: ${l.toLowerCase()}</option>`).join("")
   + `<option value="mixed" hidden>Charts: mixed periods</option>`;
@@ -503,16 +505,18 @@ $("#rangeAll").addEventListener("change", (e) => {
   if (e.target.value === "mixed") return;
   Object.keys(_range).forEach((k) => (_range[k] = e.target.value));
   document.querySelectorAll(".range-sel").forEach((s) => (s.value = e.target.value));
-  try { localStorage.setItem("ls-ranges", JSON.stringify(_range)); } catch {}
-  drawAnalytics();
+  try { localStorage.setItem("ls-ranges2", JSON.stringify(_range)); } catch {}
+  drawAnalytics(); loadStats();
 });
 const _inRange = (chart) => { const [from, to] = _span(_range[chart]); return _anRows.filter((x) => (!from || x[0] >= from) && x[0] <= to); };
 const _tally = (rows, i, skip = "") => rows.reduce((m, x) => { if (x[i] && x[i] !== skip) m[x[i]] = (m[x[i]] || 0) + 1; return m; }, {});
 async function loadAnalytics() {
   if (!_ready()) { setTimeout(loadAnalytics, 400); return; }
   let a; try { a = await (await fetch("/api/analytics")).json(); } catch { return; }
-  _anRows = a.rows || [];
+  _sinceId = a.since_id || 0;
+  _anRows = (a.rows || []).filter((r) => (r[6] || 0) > _sinceId);   // only leads handled since the handover
   drawAnalytics();
+  loadStats();
 }
 function drawAnalytics() {
   if (!_anRows) return;
