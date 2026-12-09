@@ -481,7 +481,7 @@ def _locked_sync(add_new: bool = True) -> dict:
             out["side_tabs_issue"] = f"Review/Rejected tabs not updated: {str(e)[:200]}"
         # A recount reads the whole lead sheet; several lead edits in a row must
         # not eat the Google Sheets read quota. The next cycle catches up.
-        if config.GTM_SHEET_ID and not config.HOLD_GTM_PIPEDRIVE and time.time() - _last_recount > 120:
+        if config.GTM_AUTO_WRITE and config.GTM_SHEET_ID and not config.HOLD_GTM_PIPEDRIVE and time.time() - _last_recount > 120:
             _last_recount = time.time()
             try:
                 rep = gtm.recount(_channel_from_tab)
