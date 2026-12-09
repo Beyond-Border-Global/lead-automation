@@ -113,7 +113,7 @@ def _kind(s: dict, prev: dict | None) -> str:
     return "other"                              # settings change, manual restart, Render maintenance
 
 
-MEMORY_RESTART_PCT = 75
+MEMORY_RESTART_PCT = 95
 
 
 def _restarts(window_h: float = 24) -> dict:
@@ -169,12 +169,14 @@ def check() -> dict:
     out = {"api_ok": True, "memory": m, "uptime": _ago(up), "commit": _commit(), "restarts_24h": rs,
            "plan": f"Up {_ago(up)}" + (f" · commit {_commit()}" if _commit() else "")}
     notes, warn = [], []
-    if m["pct"] >= config.RENDER_MEMORY_ALERT_PCT:
+    if m["pct"] >= config.RENDER_MEMORY_ALERT_PCT:           # amber from 90%, red from 95%
         warn.append(f"Memory at {m['pct']:.0f}% ({m['used_mb']} of {m['limit_mb']} MB): Render restarts "
                     "the server at 100%")
-    if rs["last_memory"] and time.time() - rs["last_memory"] < 6 * 3600:
-        warn.append(f"The server restarted {_ago(time.time() - rs['last_memory'])} ago while memory "
-                    "was near its limit: Render most likely restarted it for running out of memory")
+    if m["pct"] >= config.RENDER_MEMORY_RED_PCT:
+        out["critical"] = True
+    if rs["last_memory"] and time.time() - rs["last_memory"] < 6 * 3600:      # information only, no colour
+        notes.append(f"The server restarted {_ago(time.time() - rs['last_memory'])} ago right after memory "
+                     "was above 95%: Render most likely restarted it for running out of memory")
     parts = [f"{rs[k]} {label}" for k, label in (("deploy", "deploy"), ("other", "settings/manual"),
                                                     ("memory", "memory")) if rs[k]]
     if parts:
