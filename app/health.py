@@ -43,6 +43,8 @@ SERVICES = {
                "topup": "https://console.cloud.google.com"},
     "screening": {"name": "Screening", "role": "Fit evaluator (ForRAG)", "unit": None, "topup": ""},
 }
+if not config.QUALIFY_LEADS:
+    SERVICES.pop("screening", None)       # no qualification: the fit evaluator isn't used, so it isn't monitored
 ALERT_REPEAT_HOURS = 2
 _lock = threading.Lock()
 

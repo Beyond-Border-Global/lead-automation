@@ -70,9 +70,7 @@
               <button id="runBtn" class="btn primary">▶ Run pipeline</button>
               <button id="pullBtn" class="btn ghost" hidden>↓ Pull</button>
               <button id="pushBtn" class="btn ghost" hidden>↑ Push</button>
-              <button id="baselineBtn" class="btn ghost" hidden>⦰ Baseline</button>
               <a href="/api/export" class="btn ghost">⤓ Export</a>
-              <button id="resetBtn" class="btn danger-ghost">⟲ Reset</button>
             </div>
           </div>
           <div id="uploadMsg" class="msg"></div>
@@ -91,10 +89,6 @@
                 <div class="donut-wrap"><canvas id="chOutcomes"></canvas><div class="donut-center"><div class="dc-num" id="ocTotal">0</div><div class="dc-lbl">Total Leads</div></div></div>
                 <ul class="oc-legend" id="ocLegend"></ul>
               </div>
-            </div>
-            <div class="panel chart-card">
-              <div class="cc-head"><div><h3>Fit Verdicts</h3><p class="cc-sub">LLM / AE fit assessment</p></div><select class="chip-sel range-sel" data-chart="tiers" aria-label="Period"><option value="7" selected>Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="all">All time</option></select></div>
-              <div class="chart-wrap"><canvas id="chTiers"></canvas></div>
             </div>
             <div class="panel chart-card">
               <div class="cc-head"><div><h3>AE Workload</h3><p class="cc-sub">Leads per Account Executive</p></div><select class="chip-sel range-sel" data-chart="owners" aria-label="Period"><option value="7" selected>Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="all">All time</option></select></div>
@@ -324,6 +318,6 @@
   <div id="drawer" class="drawer">
     <div class="drawer-panel"><button class="drawer-close" id="drawerClose">✕</button><div id="drawerBody"></div></div>
   </div>
-  <script src="/static/app.js?v=60"></script>
+  <script src="/static/app.js?v=62"></script>
 </body>
 </html>

@@ -232,16 +232,17 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
     if not lead:
         return
     if not recheck and gtm.is_test_entry(lead.get("email"), lead.get("name")):
-        db.update_lead(lead_id, status="rejected", stage="done", rejected_at=time.time(),
-                       reasoning="Test entry: never goes to an AE.")
+        db.update_lead(lead_id, status="review", stage="done",
+                       reasoning="Test entry: held in Review, no deal is created. Reject it if it is a test.")
         return
     # No qualification: the only lead dropped is gibberish (a bot / keyboard
     # mashing). A failed check counts as a real lead, so nobody is lost to it.
     if not recheck and not config.QUALIFY_LEADS:
         junk, why = llm.is_gibberish(lead)
         if junk:
-            db.update_lead(lead_id, status="rejected", stage="done", rejected_at=time.time(),
-                           reasoning="Gibberish entry (bot / keyboard mashing): " + (why or "not a real person."))
+            db.update_lead(lead_id, status="review", stage="done",
+                           reasoning="Looks like a bot / gibberish entry, held in Review (no deal is created). "
+                                     "Reject it if it is junk: " + (why or "not a real person."))
             return
     if recheck:
         _rechecking.add(lead_id)
