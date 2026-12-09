@@ -462,11 +462,38 @@ def _read_tab():
     return ws, values, formulas, weeks, rows
 
 
+def track_from() -> float:
+    """When the agent started counting for the GTM sheet: only deals created on Pipedrive
+    after this are added. Set the first time the page is opened after this went live,
+    so nothing already in the sheet (or already on Pipedrive) is counted again."""
+    v = db.meta_get("gtm_track_from", "")
+    if not v:
+        v = str(time.time())
+        db.meta_set("gtm_track_from", v)
+    return float(v)
+
+
+def _counted() -> set:
+    try:
+        return set(json.loads(db.meta_get("gtm_counted", "[]") or "[]"))
+    except ValueError:
+        return set()
+
+
+def _deal_key(e: dict) -> str:
+    return f"{e.get('deal_id') or e.get('email') or e.get('name')}|{int(e.get('at') or 0)}"
+
+
 def plan(channel_of, weeks_back: int = 1) -> dict:
-    """Read-only: every cell a recount of this week and `weeks_back` before it
-    would set, with what the sheet holds now. Nothing is written."""
-    out = {"at": time.time(), "weeks": {}, "detail": {}, "rows": _week_rows(),
-           "cells": [], "setup": [], "skipped": [], "history": push_history()}
+    """Read-only. The GTM sheet follows Pipedrive, not the lead sheet: each deal the
+    agent CREATES on Pipedrive (Write on Pipe) after `track_from()` adds 1 to its
+    channel row and its AE's row for the week it was created in. The numbers already in
+    the sheet are never recounted. Each cell = what the sheet holds now + the new deals
+    not yet counted. Nothing is written here."""
+    from . import pipedrive
+    out = {"at": time.time(), "weeks": {}, "detail": {}, "rows": _week_rows(), "cells": [],
+           "setup": [], "skipped": [], "history": push_history(), "deal_keys": [],
+           "tracking_since": track_from()}
     if not config.GTM_SHEET_ID:
         out["skipped"].append("No GTM sheet configured (GTM_SHEET_ID).")
         return out
@@ -477,28 +504,65 @@ def plan(channel_of, weeks_back: int = 1) -> dict:
         out["skipped"].append(f"no week column for {today}")
         return out
     idx = weeks.index(current[-1])
-    for d, c in weeks[max(0, idx - weeks_back): idx + 1]:
-        res = count_week(d, channel_of)
-        out["weeks"][d.isoformat()] = res["counts"]
-        out["detail"][d.isoformat()] = res["leads"]
+    span = weeks[max(0, idx - weeks_back): idx + 1]
+    counted, since = _counted(), out["tracking_since"]
+    deals = [e for e in pipedrive.written()
+             if e.get("status") == "create" and (e.get("at") or 0) >= since and _deal_key(e) not in counted]
+    # Which channel row each deal belongs to: its lead's tab (+ UTM source for website leads).
+    start, end = span[0][0], span[-1][0] + dt.timedelta(days=6)
+    chan = {}
+    try:
+        for l in _source_leads(channel_of, start - dt.timedelta(days=14), end):
+            for k in (l["email"], "phone:" + _digits(l["phone"])[-9:]):
+                if k and k != "phone:":
+                    chan[k] = _channel_row(l)
+    except Exception as e:  # noqa: BLE001
+        out["skipped"].append(f"could not read the lead sheet for channels: {str(e)[:120]}")
+    aes = {n.lower(): n for n in config.AE_ROUND_ROBIN + config.AE_LATAM + [config.AE_PILOT] if n}
+    delta = {}                                   # (week iso, row label) -> new deals
+    for e in deals:
+        day = dt.date.fromtimestamp(e["at"])
+        wk = next((d for d, _c in span if d <= day < d + dt.timedelta(days=7)), None)
+        if wk is None:
+            continue
+        email = (e.get("email") or "").lower()
+        label = chan.get(email) or _WEBSITE_ROW
+        if email not in chan:
+            out["skipped"].append(f"{e.get('name')}: channel not found in the lead sheet, counted on {_WEBSITE_ROW}")
+        ae = aes.get(((e.get("owner") or "").split() or [""])[0].lower())
+        for lab in (label, config.GTM_SQL_ROW.format(ae=ae) if ae else None):
+            if lab:
+                delta[(wk.isoformat(), lab)] = delta.get((wk.isoformat(), lab), 0) + 1
+        out["detail"].setdefault(wk.isoformat(), []).append(
+            {"date": day.isoformat(), "name": e.get("name", ""), "email": email, "phone": "", "form": "",
+             "kind": "counted", "row": label, "ae": ae or ""})
+        out["deal_keys"].append(_deal_key(e))
+    for d, c in span:
+        wk = d.isoformat()
+        out["weeks"][wk] = {lab: n for (w, lab), n in delta.items() if w == wk}
         src = _template_col(formulas, weeks, c)
         if src is not None and any(
                 str(fr[src] if src < len(fr) else "").startswith("=") and str(fr[c] if c < len(fr) else "") == ""
                 for fr in formulas):
-            out["setup"].append(d.isoformat())
+            out["setup"].append(wk)
         for label in _week_rows():
             r = _row_of(rows, label)
             if r is None:
-                if res["counts"].get(label):
+                if delta.get((wk, label)):
                     out["skipped"].append(f"no row called {label!r} in {config.GTM_TAB}")
                 continue
             if str(formulas[r][c] if c < len(formulas[r]) else "").startswith("="):
                 continue                                   # formula cells are never written
-            n = res["counts"].get(label, 0)
             cur = str(values[r][c] if c < len(values[r]) else "").strip()
-            new = str(n) if n else ""
-            out["cells"].append({"week": d.isoformat(), "label": label, "cell": rowcol_to_a1(r + 1, c + 1),
-                                 "r": r + 1, "c": c + 1, "current": cur, "new": new, "changed": cur != new})
+            add = delta.get((wk, label), 0)
+            try:
+                base = int(float(cur)) if cur else 0
+            except ValueError:
+                out["skipped"].append(f"{rowcol_to_a1(r + 1, c + 1)} holds {cur!r}, not a number: left alone")
+                continue
+            out["cells"].append({"week": wk, "label": label, "cell": rowcol_to_a1(r + 1, c + 1),
+                                 "r": r + 1, "c": c + 1, "current": cur, "add": add,
+                                 "new": str(base + add) if (base + add) else "", "changed": add > 0})
     db.meta_set("gtm_last", json.dumps({k: out[k] for k in ("at", "weeks", "detail", "rows")}))
     return out
 
@@ -510,7 +574,7 @@ def push_history() -> list:
         return []
 
 
-def push(cells: list[dict], setup: list[str] | None = None) -> dict:
+def push(cells: list[dict], setup: list[str] | None = None, deal_keys: list[str] | None = None) -> dict:
     """Write exactly the cells a person approved. A cell whose value in the sheet
     changed since the preview is left alone and reported."""
     ws, values, formulas, weeks, _rows = _read_tab()
@@ -524,7 +588,7 @@ def push(cells: list[dict], setup: list[str] | None = None) -> dict:
             stale.append({**c, "now": now})
         else:
             writes.append((r, col, int(c["new"]) if str(c["new"]).strip() else ""))
-            done.append({"week": c["week"], "label": c["label"], "cell": c["cell"], "old": now, "new": c["new"]})
+            done.append({"week": c["week"], "label": c["label"], "cell": c["cell"], "old": now, "new": c["new"], "add": c.get("add", 0)})
     copied = 0
     for wk in setup or []:
         try:
@@ -537,6 +601,8 @@ def push(cells: list[dict], setup: list[str] | None = None) -> dict:
             copied += _copy_formulas(ws, values, formulas, src, col)
     if writes:
         sheets.write_cells(ws, writes)
+    if writes and not stale and deal_keys:         # these deals are in the sheet now: never counted twice
+        db.meta_set("gtm_counted", json.dumps(sorted(_counted() | set(deal_keys))[-5000:]))
     log = push_history()
     log.insert(0, {"at": time.time(), "cells": done, "formulas_copied": copied})
     db.meta_set("gtm_push_log", json.dumps(log[:20]))

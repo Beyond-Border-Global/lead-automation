@@ -805,8 +805,8 @@ const fmtDay = (iso) => { const [y, m, dd] = iso.split("-"); return `${+m}/${+dd
 function gtmChanges() {
   const d = _gtm; if (!d || !d.cells) return;
   const changed = d.cells.filter((c) => c.changed), shown = _gtmShowAll ? d.cells : changed;
-  setHTML($("#gtmChangeBar"), `<span class="subtle">${changed.length} cell(s) would change · ${d.cells.length - changed.length} already right</span> <label class="subtle"><input type="checkbox" id="gtmAllBox"${_gtmShowAll ? " checked" : ""}/> show unchanged too</label>`);
-  setHTML($("#gtmChanges"), shown.map((c) => `<tr><td>${esc(fmtDay(c.week))}</td><td>${esc(c.label)}</td><td>${esc(c.cell)}</td><td>${c.current === "" ? '<span class="sub">empty</span>' : esc(c.current)}</td><td><b>${c.new === "" ? "empty" : esc(c.new)}</b>${c.changed ? "" : ' <span class="sub">same</span>'}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">The sheet already has every number. Nothing to push.</td></tr>`);
+  setHTML($("#gtmChangeBar"), `<span class="subtle">${changed.length} cell(s) would change · ${d.cells.length - changed.length} have no new deals (tick “show unchanged” to see every row)</span> <label class="subtle"><input type="checkbox" id="gtmAllBox"${_gtmShowAll ? " checked" : ""}/> show unchanged too</label>`);
+  setHTML($("#gtmChanges"), shown.map((c) => `<tr><td>${esc(fmtDay(c.week))}</td><td>${esc(c.label)}</td><td>${esc(c.cell)}</td><td>${c.current === "" ? '<span class="sub">empty</span>' : esc(c.current)}</td><td><b>${c.new === "" ? "empty" : esc(c.new)}</b>${c.changed ? ` <span class="sub">+${c.add} new deal(s)</span>` : ' <span class="sub">no new deals</span>'}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">The sheet already has every number. Nothing to push.</td></tr>`);
   setHTML($("#gtmSetup"), (d.setup || []).length ? `New week(s) ${d.setup.map(esc).join(", ")}: the push also copies the formula cells from the last set-up week into the blank ones.` : "");
   setHTML($("#gtmHistory"), (d.history || []).map((h) => `<tr><td>${new Date(h.at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td>${h.cells.map((c) => `${esc(c.label)} ${esc(c.cell)}: ${c.old === "" ? "empty" : esc(c.old)} → ${c.new === "" ? "empty" : esc(c.new)}`).join("<br>") || "—"}${h.formulas_copied ? `<br>${h.formulas_copied} formula cell(s) copied` : ""}</td></tr>`).join("") || `<tr><td colspan="2" class="empty">Nothing pushed yet.</td></tr>`);
   const b = $("#gtmPush"); b.disabled = !(changed.length || (d.setup || []).length); b.textContent = changed.length ? `Push to GTM sheet (${changed.length})` : "Push to GTM sheet";
@@ -829,7 +829,7 @@ $("#gtmPush").addEventListener("click", async () => {
   if (Date.now() - _gtmArmed > 6000) { _gtmArmed = Date.now(); b.textContent = `Click again to confirm: write ${cells.length} cell(s)`; setTimeout(() => { if (Date.now() - _gtmArmed >= 5900) gtmChanges(); }, 6100); return; }
   _gtmArmed = 0; b.disabled = true; m.className = "msg"; m.textContent = "Writing to the GTM sheet…";
   try {
-    const res = await readResponse(await fetch("/api/gtm/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells, setup: d.setup || [] }) }));
+    const res = await readResponse(await fetch("/api/gtm/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells, setup: d.setup || [], deal_keys: d.deal_keys || [] }) }));
     await gtmLoad(`Pushed ${res.written} cell(s)` + (res.formulas_copied ? `, ${res.formulas_copied} formula cell(s) copied` : "") + (res.stale.length ? ` · ${res.stale.length} left alone because the sheet changed since the preview (refresh and check)` : ""));
   } catch (e) { m.className = "msg err"; m.textContent = e.message; b.disabled = false; }
 });
