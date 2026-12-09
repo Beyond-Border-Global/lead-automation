@@ -331,7 +331,7 @@ def _run_cycle(trigger: str) -> dict:
                 # Every lead gets its deal: sheet rows with no deal yet become
                 # Pipedrive deals (owned by their AE) this cycle, not only at the
                 # 05:00 / 20:00 runs. Skipped while Pipe is paused or on hold.
-                if not config.QUALIFY_LEADS and not config.HOLD_GTM_PIPEDRIVE and not pipedrive.auto_paused():
+                if config.PIPEDRIVE_AUTO_WRITE and not config.QUALIFY_LEADS and not config.HOLD_GTM_PIPEDRIVE and not pipedrive.auto_paused():
                     try:
                         with _pd_lock:              # not alongside a manual Write on Pipe
                             pd = pipedrive.write_new()
@@ -436,7 +436,7 @@ def _run_pipe(slot: float) -> dict:
 
 def _pipe_loop() -> None:
     while not _scheduler_stop.wait(60):
-        if pipedrive.auto_paused() or config.HOLD_GTM_PIPEDRIVE:
+        if not config.PIPEDRIVE_AUTO_WRITE or pipedrive.auto_paused() or config.HOLD_GTM_PIPEDRIVE:
             continue                            # on hold: the 05:00 / 20:00 runs don't happen at all
         try:
             slot, _ = _pipe_slots(time.time())
@@ -999,10 +999,19 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
         except ValueError:
             from_day = None
     too_old = []
+    # Distribution starts after the last lead handled by hand: rows up to and
+    # including it (matched by email, last match wins) are marked seen, not processed.
+    skip_upto = -1
+    stop_email = config.DISTRIBUTE_AFTER.get(channel or "", "") if dedup else ""
+    if stop_email:
+        for i, row in enumerate(data_rows):
+            cells = [row[j].strip() for j in _indices(mapping, "email") if 0 <= j < len(row)]
+            if stop_email in " ".join(cells).lower().split():
+                skip_upto = i
 
     # Pick the rows to insert first, so the link repair runs only on those.
     picked = []
-    for row in data_rows:
+    for idx, row in enumerate(data_rows):
         def val(key: str, _row=row) -> str:
             cells = [_row[i].strip() for i in _indices(mapping, key) if 0 <= i < len(_row)]
             return " ".join(c for c in cells if c).strip()
@@ -1016,6 +1025,9 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
         if dedup and (chan_key in seen or key in seen or legacy in seen):
             continue
         seen.add(chan_key)
+        if idx <= skip_upto:
+            too_old.append(chan_key)        # before the distribution start: seen, never processed
+            continue
         if from_day:
             d = gtm.fix_date(val("date"), dt.date.today())
             if d and d < from_day:

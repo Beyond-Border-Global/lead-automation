@@ -211,6 +211,16 @@ QUALIFY_LEADS = _get("QUALIFY_LEADS", "false").lower() in ("1", "true", "yes")
 # Pulls skip source rows dated before this day (YYYY-MM-DD): they are marked as
 # seen and never processed. Undated rows are still processed. Blank = no limit.
 PULL_FROM_DATE = _get("PULL_FROM_DATE", "2026-11-17")
+# Distribution starts AFTER these leads (set it as a server setting, not in the code): per channel, the email of the
+# last lead already handled by hand. In a sheet pull, every row up to and including
+# that email in the tab is marked seen and never processed; only rows below it are.
+# Format "Website:a@x.com,Meta:b@y.com,WhatsApp:c@z.com". A blank or unmatched email does nothing.
+DISTRIBUTE_AFTER = {k.strip(): v.strip().lower() for k, _, v in
+                    (e.partition(":") for e in _get("DISTRIBUTE_AFTER", "").split(",")) if k.strip() and v.strip()}
+# Human control of Pipedrive: false (default) = deals are NEVER created automatically
+# (no per-cycle write, no 05:00 / 20:00 run). Someone reviews the Pipedrive page and
+# ticks the leads to write ("Write on Pipe"). Only set true to hand it back to the agent.
+PIPEDRIVE_AUTO_WRITE = _get("PIPEDRIVE_AUTO_WRITE", "false").lower() in ("1", "true", "yes")
 
 
 # Service health (health.py): how often to check credits and keys, and where
@@ -243,5 +253,6 @@ def provider_status() -> dict:
         "hold_gtm_pipedrive": HOLD_GTM_PIPEDRIVE,
         "hold_source_writes": HOLD_SOURCE_WRITES,
         "pull_from_date": PULL_FROM_DATE,
+        "pipedrive_auto_write": PIPEDRIVE_AUTO_WRITE,
         "thresholds": {"accept": ACCEPT_THRESHOLD, "review": REVIEW_THRESHOLD},
     }
