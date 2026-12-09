@@ -261,7 +261,7 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
                  if not any(r["_row"] == n and _row_key(r) == k for r in rows)]
         if stale:
             raise PipedriveError(f"The sheet changed since the preview (row {', '.join(map(str, stale))}). "
-                                 "Click Preview sync again, then tick the leads again.")
+                                 "Refresh the page, then tick the leads again.")
         rows = [r for r in rows if r["_row"] in wanted]
     for i, r in enumerate(rows):
         if progress:
@@ -269,6 +269,7 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
         day = _parse_date(r.get("date of lead", ""))
         entry = {"row": r["_row"], "key": _row_key(r), "name": r.get("name", ""), "email": r.get("email", ""),
                  "title": "", "owner": r.get("owner name", ""), "source": r.get("source", ""),
+                 "linkedin": r.get("linkedin profile url", ""),
                  "day": day.isoformat() if day else "", "actions": [], "notes": []}
         plan.append(entry)
         miss = [m for m, ok in (("name", r.get("name")), ("email/number", r.get("email") or r.get("number")),
