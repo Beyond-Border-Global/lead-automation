@@ -332,7 +332,7 @@ let _spark = sparkline([1, 1]), _trend = { text: "", cls: "trend" };
 async function loadStats() {
   const st = await (await fetch("/api/status")).json();
   const { stats, running, providers } = st;
-  if (st.aes) { const first = !_aes.length; _aes = st.aes; if (first) loadLeads(); }
+  if (st.aes) { const first = !_aes.length; _aes = st.aes; if (first) { loadLeads(); if (typeof drawAnalytics === "function") drawAnalytics(); } }
   renderTeam(st.aes || [], st.aes_on_leave || []);
   renderSheetLinks(st.sheet_links || []);
   $("#dupCount").textContent = st.duplicate_checks || 0;
@@ -524,7 +524,7 @@ function drawAnalytics() {
   const [oFrom, oTo] = _span(_range.owners);
   const assigned = _anRows.filter((x) => { if (x[2] !== "accepted" || !x[5]) return false; const d = _tsDay(x[5]); return (!oFrom || d >= oFrom) && d <= oTo; });
   const ownerTally = _tally(assigned, 4);
-  if (_aes.length) for (const k of Object.keys(ownerTally)) if (!_aes.includes(k)) delete ownerTally[k];   // AEs who left aren't shown
+  for (const k of Object.keys(ownerTally)) if (_aes.length ? !_aes.includes(k) : k.toLowerCase() === "rahul") delete ownerTally[k];   // AEs who left aren't shown, even before the AE list has loaded
   const owners = barOf(ownerTally);
   owners.options.onClick = (_e, els, chart) => {
     const ae = els.length && chart.data.labels[els[0].index];
