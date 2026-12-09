@@ -707,7 +707,7 @@ async function pdPreview(note) {
 const _wrF = { when: "all", date: "" };
 async function pdLoadWritten() {
   let d; try { d = await (await fetch("/api/pipedrive/written")).json(); } catch { return; }
-  $("#writtenCount").textContent = d.written.length;
+  $("#writtenCount").textContent = d.written.filter((e) => pdWhen(_tsDay(e.at)).includes("week")).length;   // this week only (weeks start on Sunday)
   const shown = d.written.filter((e) => dayMatches(_tsDay(e.at), _wrF));
   $("#wrShown").textContent = `${shown.length} written`;
   setHTML($("#pdWritten"), shown.map((e) => `<tr><td>${new Date(e.at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td><b>${esc(e.name)}</b><div class="subtle">${esc(e.email)}</div></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
@@ -769,7 +769,7 @@ $("#pdWriteBtn").addEventListener("click", async () => {
     m.className = bad ? "msg err" : "msg ok"; m.textContent = note;
     pdLoadWritten();
 setTimeout(() => { if (!_pdLoading) pdPreview("auto"); }, 1500);   // fills the sidebar number
-setInterval(() => { if (!document.hidden && !_pdLoading) pdPreview("auto"); }, 60000);   // new deals appear by themselves
+setInterval(() => { if (!document.hidden && !_pdLoading) pdPreview("auto"); pdLoadWritten(); }, 60000);   // new deals appear by themselves
     _pdSel.clear();
     await pdPreview(note);          // refresh the list: written leads drop out of it
   } catch (e) { m.className = "msg err"; m.textContent = e.message; pdPicked(); $("#pdPreviewBtn").disabled = false; }
@@ -808,6 +808,7 @@ function gtmChanges() {
   setHTML($("#gtmChanges"), shown.map((c) => `<tr><td>${esc(fmtDay(c.week))}</td><td>${esc(c.label)}</td><td>${esc(c.cell)}</td><td>${c.current === "" ? '<span class="sub">empty</span>' : esc(c.current)}</td><td><b>${c.new === "" ? "empty" : esc(c.new)}</b>${c.changed ? ` <span class="sub">+${c.add} new deal(s)</span>` : ' <span class="sub">no new deals</span>'}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">The sheet already has every number. Nothing to push.</td></tr>`);
   setHTML($("#gtmSetup"), (d.setup || []).length ? `New week(s) ${d.setup.map(esc).join(", ")}: the push also copies the formula cells from the last set-up week into the blank ones.` : "");
   setHTML($("#gtmHistory"), (d.history || []).map((h) => `<tr><td>${new Date(h.at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td>${h.cells.map((c) => `${esc(c.label)} ${esc(c.cell)}: ${c.old === "" ? "empty" : esc(c.old)} → ${c.new === "" ? "empty" : esc(c.new)}`).join("<br>") || "—"}${h.formulas_copied ? `<br>${h.formulas_copied} formula cell(s) copied` : ""}</td></tr>`).join("") || `<tr><td colspan="2" class="empty">Nothing pushed yet.</td></tr>`);
+  $("#gtmCount").textContent = changed.length;   // cells waiting to be pushed to the GTM sheet
   const b = $("#gtmPush"); b.disabled = !(changed.length || (d.setup || []).length); b.textContent = changed.length ? `Push to GTM sheet (${changed.length})` : "Push to GTM sheet";
 }
 async function gtmLoad(note) {
@@ -972,3 +973,5 @@ $("#svcGrid").addEventListener("click", async (e) => {
 });
 loadServices();
 setInterval(loadServices, 60000);
+setTimeout(() => { if (typeof gtmLoad === "function") gtmLoad(); }, 6000);                                   // fills the GTM sidebar number
+setInterval(() => { if (!document.hidden && typeof gtmLoad === "function") gtmLoad("auto"); }, 180000);   // and keeps it current
