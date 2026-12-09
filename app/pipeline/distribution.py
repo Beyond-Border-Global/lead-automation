@@ -174,7 +174,8 @@ def existing_owner(lead: dict) -> str:
         return ""
     from .. import pipedrive
     from ..gtm import _find_people
-    by_id = {pid: name for name, (pid, _full) in config.AE_DIRECTORY.items()}
+    by_id = {pid: name for name, (pid, _full) in config.AE_DIRECTORY.items()
+             if name not in config.REMOVED_AES}       # a deal owned by someone who left goes through the rotation
     try:
         c = pipedrive.Client(write=False)
         deals = [d for pid in _find_people(c, {"email": lead.get("email") or "", "phone": lead.get("phone") or ""})

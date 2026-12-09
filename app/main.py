@@ -1774,7 +1774,8 @@ def _fetch_sheet_title(sid: str) -> None:
 
 def _ae_names() -> list[str]:
     """AE names as used in the Owner column (first names), from AE_DIRECTORY."""
-    return [full.split()[0] for _id, full in config.AE_DIRECTORY.values()]
+    return [full.split()[0] for _id, full in config.AE_DIRECTORY.values()
+            if full.split()[0].lower() not in config.REMOVED_AES]
 
 
 def _sync_soon() -> bool:
