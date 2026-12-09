@@ -19,7 +19,6 @@
       </div>
       <nav class="side-nav" id="nav">
         <a href="#dashboard" data-page="dashboard" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/></svg> Dashboard</a>
-        <a href="#pipeline" data-page="pipeline" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><path d="M4 7h10"/><path d="M4 17h10"/><circle cx="18" cy="7" r="2"/><circle cx="18" cy="17" r="2"/></svg> Pipeline</a>
         <a href="#leads" data-page="leads" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 6a3 3 0 0 1 0 6"/></svg> Leads</a>
         <a href="#review" data-page="review" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 10l2 2 4-4"/></svg> Review <span id="reviewCount" class="nav-badge">0</span></a>
         <a href="#duplicates" data-page="duplicates" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><rect x="3" y="6" width="11" height="13" rx="2"/><path d="M10 6V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-5"/></svg> Duplicates <span id="dupCount" class="nav-badge">0</span></a>
@@ -52,8 +51,6 @@
         <div class="svc-bar" id="svcBar"></div>
         <div class="top-right">
           <button class="icon-btn" id="themeToggle" title="Toggle theme">◐</button>
-          <button class="icon-btn" title="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" class="s-ico"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></button>
-          <div class="avatar sm">BB</div>
         </div>
       </header>
 
@@ -171,9 +168,9 @@
         <!-- Pipedrive -->
         <section class="page" data-page="pipedrive" hidden>
           <div class="pd-head">
-            <p class="subtle">What syncing the Pipedrive sheet to Pipedrive would do: a deal <b>“Visa_Name”</b> per row, owned by its AE, on the lead's contact. <b>Preview sync</b> only reads. Tick leads and click <b>Write on Pipe</b> to do it for real for just those.</p>
+            <p class="subtle">New leads appear here by themselves as deals (“Visa_Name”, owned by their AE). Every new deal is ticked already: check the list, then click <b>Write on Pipe</b> to create them in Pipedrive. A lead whose person already has a deal gets no new deal and is marked duplicate.</p>
             <div class="pd-actions">
-              <button class="btn" id="pdPreviewBtn">Preview sync</button>
+              <button class="btn" id="pdPreviewBtn" hidden>Refresh</button>
               <button class="btn primary" id="pdWriteBtn" disabled>Write on Pipe</button>
             </div>
           </div>
@@ -318,6 +315,6 @@
   <div id="drawer" class="drawer">
     <div class="drawer-panel"><button class="drawer-close" id="drawerClose">✕</button><div id="drawerBody"></div></div>
   </div>
-  <script src="/static/app.js?v=64"></script>
+  <script src="/static/app.js?v=65"></script>
 </body>
 </html>
