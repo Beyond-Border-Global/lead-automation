@@ -1444,7 +1444,7 @@ def gtm_push(body: dict) -> JSONResponse:
         raise HTTPException(400, "Nothing to push.")
     try:
         with _sync_lock:
-            res = gtm.push(cells, body.get("setup") or [])
+            res = gtm.push(cells, body.get("setup") or [], body.get("deal_keys") or [])
     except sheets.SheetsError as e:
         raise HTTPException(400, str(e))
     return JSONResponse(res)
