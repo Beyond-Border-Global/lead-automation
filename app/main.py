@@ -1440,9 +1440,29 @@ def pipedrive_preview() -> JSONResponse:
     """Dry run: what syncing the Pipedrive sheet would create / link / update in
     Pipedrive. Read-only — nothing is written to the CRM."""
     try:
-        return JSONResponse(pipedrive.sync(live=False))
+        plan = pipedrive.sync(live=False)
     except (pipedrive.PipedriveError, sheets.SheetsError) as e:
         raise HTTPException(400, str(e))
+    _mark_has_deal_duplicates(plan)
+    return JSONResponse(plan)
+
+
+def _mark_has_deal_duplicates(plan: dict) -> None:
+    """A lead whose person already has a deal in Pipedrive never gets a new one.
+    Mark it "duplicate" in the app, with the deal number, so it is obvious.
+    Only the app is touched - nothing is written to Pipedrive."""
+    try:
+        by_email = {}
+        for l in db.list_leads():
+            if l.get("email") and l.get("status") in ("accepted", "review") and (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID:
+                by_email[l["email"].strip().lower()] = l
+        for e in plan.get("plan", []):
+            l = by_email.get((e.get("email") or "").lower())
+            if e.get("status") == "link" and l and not l.get("deal_id"):
+                db.update_lead(l["id"], prior_status=l.get("status"), status="duplicate",
+                               dup_reason=f"Already has a deal in Pipedrive (#{e.get(deal_id)}): no new deal was made")
+    except Exception:  # noqa: BLE001 — marking is a courtesy; never fail the preview
+        pass
 
 
 @app.get("/api/pipedrive/written")

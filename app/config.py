@@ -220,7 +220,7 @@ DISTRIBUTE_AFTER = {k.strip(): v.strip().lower() for k, _, v in
 # Deals are only offered for leads the app received AFTER the leads handled by hand
 # (their deals were made by hand): the Pipedrive page and every write leave out
 # sheet rows whose lead has an id up to this number. 0 = no limit.
-PIPEDRIVE_AFTER_LEAD_ID = _get_int("PIPEDRIVE_AFTER_LEAD_ID", 1917)
+PIPEDRIVE_AFTER_LEAD_ID = _get_int("PIPEDRIVE_AFTER_LEAD_ID", 1920)
 # Human control of Pipedrive: false (default) = deals are NEVER created automatically
 # (no per-cycle write, no 05:00 / 20:00 run). Someone reviews the Pipedrive page and
 # ticks the leads to write ("Write on Pipe"). Only set true to hand it back to the agent.
