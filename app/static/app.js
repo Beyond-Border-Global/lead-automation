@@ -21,7 +21,7 @@ $("#themeToggle").addEventListener("click", () => {
 });
 
 // ── Router ──────────────────────────────────────────────────────────────────
-const PAGES = { dashboard: "Dashboard", pipeline: "Pipeline", leads: "Leads", review: "Needs review", duplicates: "Duplicates", pipedrive: "Pipedrive", licheck: "LinkedIn check", gtm: "GTM report", written: "Written on Pipedrive", services: "Services" };
+const PAGES = { dashboard: "Dashboard", pipeline: "Pipeline", leads: "Leads", review: "Needs review", duplicates: "Duplicates", pipedrive: "Pipedrive", licheck: "LinkedIn check", gtm: "GTM Sheet", written: "Written on Pipedrive", services: "Services" };
 // "#leads/rejected" opens the Leads page filtered to that status (dashboard tiles link here).
 // "#leads/accepted?ae=Rahul&from=…&to=…" lists the leads behind one AE Workload bar.
 let _statusFilter = "all", _aeF = null;
@@ -37,6 +37,7 @@ function setPage(hash) {
   }
   document.querySelectorAll(".page").forEach((s) => (s.hidden = s.dataset.page !== p));
   document.querySelectorAll(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.page === p));
+  if (p === "gtm") setTimeout(() => { if (typeof gtmLoad === "function") gtmLoad(); }, 0);   // counts the numbers when you open the page (read-only)
   if (p === "pipedrive") setTimeout(() => { if (typeof pdPreview === "function" && !_pdLoading) pdPreview("auto"); }, 0);   // after the script has fully loaded   // the list is already there when you open the page
 }
 window.addEventListener("hashchange", () => setPage(location.hash.slice(1)));
@@ -799,21 +800,40 @@ function gtmRender() {
   setHTML($("#gtmRows"), shown.map((l) => `<tr><td>${esc(fmt(l.date))}</td><td><b>${esc(l.name)}</b><div class="subtle">${esc(l.email || l.phone)}${l.form ? " · " + esc(l.form) : ""}</div></td><td>${esc(_CHAN_TAB[l.channel] || l.channel)}${l.heard ? `<div class="subtle">${esc(l.heard)}</div>` : ""}</td>
     <td>${l.kind === "counted" ? esc(l.row) : `<span class="gtm-kind ${l.kind === "repeat" ? "repeat" : "reeng"}">${esc(_GTM_KIND[l.kind])}</span>`}</td><td>${l.kind === "counted" ? esc(l.ae || "Not distributed") : ""}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">No leads here.</td></tr>`);
 }
-async function gtmLoad() {
-  try { _gtm = await readResponse(await fetch("/api/gtm")); } catch (e) { $("#gtmMsg").className = "msg err"; $("#gtmMsg").textContent = e.message; return; }
+let _gtmShowAll = false, _gtmLoading = false, _gtmArmed = 0;
+const fmtDay = (iso) => { const [y, m, dd] = iso.split("-"); return `${+m}/${+dd}/${y}`; };
+function gtmChanges() {
+  const d = _gtm; if (!d || !d.cells) return;
+  const changed = d.cells.filter((c) => c.changed), shown = _gtmShowAll ? d.cells : changed;
+  setHTML($("#gtmChangeBar"), `<span class="subtle">${changed.length} cell(s) would change · ${d.cells.length - changed.length} already right</span> <label class="subtle"><input type="checkbox" id="gtmAllBox"${_gtmShowAll ? " checked" : ""}/> show unchanged too</label>`);
+  setHTML($("#gtmChanges"), shown.map((c) => `<tr><td>${esc(fmtDay(c.week))}</td><td>${esc(c.label)}</td><td>${esc(c.cell)}</td><td>${c.current === "" ? '<span class="sub">empty</span>' : esc(c.current)}</td><td><b>${c.new === "" ? "empty" : esc(c.new)}</b>${c.changed ? "" : ' <span class="sub">same</span>'}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">The sheet already has every number. Nothing to push.</td></tr>`);
+  setHTML($("#gtmSetup"), (d.setup || []).length ? `New week(s) ${d.setup.map(esc).join(", ")}: the push also copies the formula cells from the last set-up week into the blank ones.` : "");
+  setHTML($("#gtmHistory"), (d.history || []).map((h) => `<tr><td>${new Date(h.at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td>${h.cells.map((c) => `${esc(c.label)} ${esc(c.cell)}: ${c.old === "" ? "empty" : esc(c.old)} → ${c.new === "" ? "empty" : esc(c.new)}`).join("<br>") || "—"}${h.formulas_copied ? `<br>${h.formulas_copied} formula cell(s) copied` : ""}</td></tr>`).join("") || `<tr><td colspan="2" class="empty">Nothing pushed yet.</td></tr>`);
+  const b = $("#gtmPush"); b.disabled = !(changed.length || (d.setup || []).length); b.textContent = changed.length ? `Push to GTM sheet (${changed.length})` : "Push to GTM sheet";
+}
+async function gtmLoad(note) {
+  if (_gtmLoading) return; _gtmLoading = true; const m = $("#gtmMsg"), r = $("#gtmRecount"); r.disabled = true;
+  m.className = "msg"; m.textContent = "Counting from the lead sheet and Pipedrive (nothing is written)…";
+  try { _gtm = await readResponse(await fetch("/api/gtm/preview")); } catch (e) { m.className = "msg err"; m.textContent = e.message; _gtmLoading = false; r.disabled = false; return; }
   if (_gtm.sheet_id) { $("#gtmSheet").href = `https://docs.google.com/spreadsheets/d/${_gtm.sheet_id}`; $("#gtmSheet").hidden = false; }
-  if (_gtm.at) { $("#gtmMsg").className = "msg"; $("#gtmMsg").textContent = `Last recounted ${new Date(_gtm.at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · the automation recounts every cycle.`; }
-  gtmRender();
+  m.className = "msg ok"; m.textContent = (note ? note + " · " : "") + `Counted ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · preview only, the sheet is only changed when you push` + ((_gtm.skipped || []).length ? " · " + _gtm.skipped[0] : "");
+  _gtmLoading = false; r.disabled = false; gtmChanges(); gtmRender();
 }
 $("#gtmWeeks").addEventListener("click", (e) => { const b = e.target.closest("[data-week]"); if (b) { _gtmWeek = b.dataset.week; gtmRender(); } });
 $("#gtmKinds").addEventListener("click", (e) => { const b = e.target.closest("[data-kind]"); if (b) { _gtmKind = b.dataset.kind; gtmRender(); } });
-$("#gtmRecount").addEventListener("click", async () => {
-  const b = $("#gtmRecount"), m = $("#gtmMsg"); b.disabled = true; m.className = "msg"; m.textContent = "Recounting from the lead sheet and Pipedrive…";
-  try { const d = await readResponse(await fetch("/api/gtm/recount", { method: "POST" })); _gtm = d; gtmRender(); m.className = "msg ok"; m.textContent = d.changed ? `Recounted · ${d.changed} cell(s) updated in the GTM sheet.` : "Recounted · the GTM sheet was already up to date."; }
-  catch (e) { m.className = "msg err"; m.textContent = e.message; }
-  finally { b.disabled = false; }
+document.addEventListener("change", (e) => { if (e.target.id === "gtmAllBox") { _gtmShowAll = e.target.checked; gtmChanges(); } });
+$("#gtmRecount").addEventListener("click", () => gtmLoad());
+$("#gtmPush").addEventListener("click", async () => {
+  const b = $("#gtmPush"), m = $("#gtmMsg"), d = _gtm; if (!d) return;
+  const cells = d.cells.filter((c) => c.changed);
+  if (Date.now() - _gtmArmed > 6000) { _gtmArmed = Date.now(); b.textContent = `Click again to confirm: write ${cells.length} cell(s)`; setTimeout(() => { if (Date.now() - _gtmArmed >= 5900) gtmChanges(); }, 6100); return; }
+  _gtmArmed = 0; b.disabled = true; m.className = "msg"; m.textContent = "Writing to the GTM sheet…";
+  try {
+    const res = await readResponse(await fetch("/api/gtm/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cells, setup: d.setup || [] }) }));
+    await gtmLoad(`Pushed ${res.written} cell(s)` + (res.formulas_copied ? `, ${res.formulas_copied} formula cell(s) copied` : "") + (res.stale.length ? ` · ${res.stale.length} left alone because the sheet changed since the preview (refresh and check)` : ""));
+  } catch (e) { m.className = "msg err"; m.textContent = e.message; b.disabled = false; }
 });
-gtmLoad();
+
 
 // ── LinkedIn check ──────────────────────────────────────────────────────────
 const _LI_WHY = { dead: "Page doesn't open", other_person: "Someone else's profile", wrong_work: "Different company / designation from the lead's",unsure: "Maybe not the same person" };

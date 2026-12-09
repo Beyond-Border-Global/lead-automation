@@ -25,7 +25,7 @@
         <a href="#duplicates" data-page="duplicates" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><rect x="3" y="6" width="11" height="13" rx="2"/><path d="M10 6V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-5"/></svg> Duplicates <span id="dupCount" class="nav-badge">0</span></a>
         <a href="#pipedrive" data-page="pipedrive" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><path d="M8 21V5h5a4 4 0 0 1 0 8H8"/></svg> Pipedrive</a>
         <a href="#licheck" data-page="licheck" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/><path d="M8.5 11l2 2 3.5-3.5"/></svg> LinkedIn check</a>
-        <a href="#gtm" data-page="gtm" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg> GTM report</a>
+        <a href="#gtm" data-page="gtm" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg> GTM Sheet</a>
         <a href="#services" data-page="services" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg> Services <span id="svcCount" class="nav-badge">0</span></a>
         <a href="#written" data-page="written" class="nav-item"><svg width="18" height="18" viewBox="0 0 24 24" class="ico"><path d="M5 12l4 4 10-10"/><path d="M5 20h14"/></svg> Written on Pipedrive <span id="writtenCount" class="nav-badge">0</span></a>
       </nav>
@@ -237,13 +237,31 @@
         <!-- GTM report -->
         <section class="page" data-page="gtm" hidden>
           <div class="pd-head">
-            <p class="subtle">The weekly MQL Tracker numbers, recounted from the lead sheet every automation cycle (this week and last week). <b>Every lead counts on its channel row</b> except re-engagements (a Re-Engagement form, or someone already in Pipedrive before applying); the same person twice in a week counts once. <b>AE rows</b> count the leads that went to that AE.</p>
+            <p class="subtle">The weekly MQL Tracker numbers, counted from the lead sheet for this week and last week. <b>Nothing is written to the GTM sheet by itself.</b> The table below lists every cell a push would change, with what the sheet holds now. Check it, then click <b>Push to GTM sheet</b> (twice, to confirm). Every push is listed under “Pushed before”.</p>
             <div class="pd-actions">
               <a class="btn" id="gtmSheet" target="_blank" hidden>Open sheet ↗</a>
-              <button class="btn primary" id="gtmRecount">Recount now</button>
+              <button class="btn" id="gtmRecount">Refresh numbers</button>
+              <button class="btn primary" id="gtmPush" disabled>Push to GTM sheet</button>
             </div>
           </div>
           <div class="msg" id="gtmMsg"></div>
+          <h3 class="pd-sub">What the push will update</h3>
+          <div class="chan-filter" id="gtmChangeBar"></div>
+          <div class="panel view">
+            <table class="leads">
+              <thead><tr><th>Week</th><th>Row</th><th>Cell</th><th>Now in the sheet</th><th>New number</th></tr></thead>
+              <tbody id="gtmChanges"><tr><td colspan="5" class="empty">Loading the numbers…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="gtmSetup" class="subtle"></div>
+          <h3 class="pd-sub">Pushed before</h3>
+          <div class="panel view">
+            <table class="leads">
+              <thead><tr><th>When</th><th>What was written</th></tr></thead>
+              <tbody id="gtmHistory"><tr><td colspan="2" class="empty">Nothing pushed yet.</td></tr></tbody>
+            </table>
+          </div>
+          <h3 class="pd-sub">The numbers, by week</h3>
           <div class="chan-filter" id="gtmWeeks" role="tablist" aria-label="Week"></div>
           <div class="gtm-grid" id="gtmNumbers"></div>
           <div class="chan-filter" id="gtmKinds" role="tablist" aria-label="Filter leads"></div>
@@ -306,6 +324,6 @@
   <div id="drawer" class="drawer">
     <div class="drawer-panel"><button class="drawer-close" id="drawerClose">✕</button><div id="drawerBody"></div></div>
   </div>
-  <script src="/static/app.js?v=58"></script>
+  <script src="/static/app.js?v=59"></script>
 </body>
 </html>

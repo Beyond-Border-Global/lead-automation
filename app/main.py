@@ -481,7 +481,7 @@ def _locked_sync(add_new: bool = True) -> dict:
             out["side_tabs_issue"] = f"Review/Rejected tabs not updated: {str(e)[:200]}"
         # A recount reads the whole lead sheet; several lead edits in a row must
         # not eat the Google Sheets read quota. The next cycle catches up.
-        if config.GTM_SHEET_ID and not config.HOLD_GTM_PIPEDRIVE and time.time() - _last_recount > 120:
+        if config.GTM_AUTO_WRITE and config.GTM_SHEET_ID and not config.HOLD_GTM_PIPEDRIVE and time.time() - _last_recount > 120:
             _last_recount = time.time()
             try:
                 rep = gtm.recount(_channel_from_tab)
@@ -1420,19 +1420,34 @@ def gtm_last() -> JSONResponse:
     return JSONResponse({**gtm.last(), "sheet_id": config.GTM_SHEET_ID})
 
 
-@app.post("/api/gtm/recount")
-def gtm_recount() -> JSONResponse:
-    """Recount this week and last week now (the automation does it every cycle)."""
-    if config.HOLD_GTM_PIPEDRIVE:
-        raise HTTPException(423, "GTM report writes are on hold (HOLD_GTM_PIPEDRIVE=true). Nothing was written.")
+@app.get("/api/gtm/preview")
+def gtm_preview() -> JSONResponse:
+    """What a recount would put in the GTM sheet, cell by cell, against what the sheet
+    holds now. Read-only: nothing is written until someone pushes it."""
     if not config.GTM_SHEET_ID:
         raise HTTPException(400, "No GTM sheet configured (GTM_SHEET_ID).")
     try:
         with _sync_lock:
-            rep = gtm.recount(_channel_from_tab)
+            p = gtm.plan(_channel_from_tab)
     except sheets.SheetsError as e:
         raise HTTPException(400, str(e))
-    return JSONResponse({**gtm.last(), "changed": rep["changed"], "sheet_id": config.GTM_SHEET_ID})
+    return JSONResponse({**p, "sheet_id": config.GTM_SHEET_ID})
+
+
+@app.post("/api/gtm/push")
+def gtm_push(body: dict) -> JSONResponse:
+    """Write the cells the person approved on the GTM Sheet page, and only those."""
+    if config.HOLD_GTM_PIPEDRIVE:
+        raise HTTPException(423, "GTM report writes are on hold (HOLD_GTM_PIPEDRIVE=true). Nothing was written.")
+    cells = body.get("cells") or []
+    if not cells and not body.get("setup"):
+        raise HTTPException(400, "Nothing to push.")
+    try:
+        with _sync_lock:
+            res = gtm.push(cells, body.get("setup") or [])
+    except sheets.SheetsError as e:
+        raise HTTPException(400, str(e))
+    return JSONResponse(res)
 
 
 @app.get("/api/pipedrive/preview")

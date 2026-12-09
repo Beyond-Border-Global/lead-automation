@@ -445,3 +445,99 @@ def _copy_formulas(ws, values, formulas, src: int, dst: int) -> int:
             formulas[i][dst] = "=(copied)"
             values[i][dst] = ""
     return len(rows)
+
+
+# ── Human-approved flow: plan (read-only) -> a person checks -> push ────────────
+
+def _read_tab():
+    ws = sheets._client().open_by_key(config.GTM_SHEET_ID).worksheet(config.GTM_TAB)
+    values = ws.get_all_values()
+    formulas = ws.get_all_values(value_render_option="FORMULA")
+    weeks = [(d, j) for j, h in enumerate(values[0] if values else []) if (d := _parse_date(h))]
+    rows = {}
+    for i, r in enumerate(values):
+        label = _hkey(r[1] if len(r) > 1 else "")
+        if label and label not in rows:
+            rows[label] = i
+    return ws, values, formulas, weeks, rows
+
+
+def plan(channel_of, weeks_back: int = 1) -> dict:
+    """Read-only: every cell a recount of this week and `weeks_back` before it
+    would set, with what the sheet holds now. Nothing is written."""
+    out = {"at": time.time(), "weeks": {}, "detail": {}, "rows": _week_rows(),
+           "cells": [], "setup": [], "skipped": [], "history": push_history()}
+    if not config.GTM_SHEET_ID:
+        out["skipped"].append("No GTM sheet configured (GTM_SHEET_ID).")
+        return out
+    ws, values, formulas, weeks, rows = _read_tab()
+    today = dt.date.today()
+    current = [(d, j) for d, j in weeks if d <= today < d + dt.timedelta(days=7)]
+    if not current:
+        out["skipped"].append(f"no week column for {today}")
+        return out
+    idx = weeks.index(current[-1])
+    for d, c in weeks[max(0, idx - weeks_back): idx + 1]:
+        res = count_week(d, channel_of)
+        out["weeks"][d.isoformat()] = res["counts"]
+        out["detail"][d.isoformat()] = res["leads"]
+        src = _template_col(formulas, weeks, c)
+        if src is not None and any(
+                str(fr[src] if src < len(fr) else "").startswith("=") and str(fr[c] if c < len(fr) else "") == ""
+                for fr in formulas):
+            out["setup"].append(d.isoformat())
+        for label in _week_rows():
+            r = _row_of(rows, label)
+            if r is None:
+                if res["counts"].get(label):
+                    out["skipped"].append(f"no row called {label!r} in {config.GTM_TAB}")
+                continue
+            if str(formulas[r][c] if c < len(formulas[r]) else "").startswith("="):
+                continue                                   # formula cells are never written
+            n = res["counts"].get(label, 0)
+            cur = str(values[r][c] if c < len(values[r]) else "").strip()
+            new = str(n) if n else ""
+            out["cells"].append({"week": d.isoformat(), "label": label, "cell": rowcol_to_a1(r + 1, c + 1),
+                                 "r": r + 1, "c": c + 1, "current": cur, "new": new, "changed": cur != new})
+    db.meta_set("gtm_last", json.dumps({k: out[k] for k in ("at", "weeks", "detail", "rows")}))
+    return out
+
+
+def push_history() -> list:
+    try:
+        return json.loads(db.meta_get("gtm_push_log", "[]") or "[]")
+    except ValueError:
+        return []
+
+
+def push(cells: list[dict], setup: list[str] | None = None) -> dict:
+    """Write exactly the cells a person approved. A cell whose value in the sheet
+    changed since the preview is left alone and reported."""
+    ws, values, formulas, weeks, _rows = _read_tab()
+    writes, done, stale = [], [], []
+    for c in cells:
+        r, col = int(c["r"]), int(c["c"])
+        now = str(values[r - 1][col - 1] if r - 1 < len(values) and col - 1 < len(values[r - 1]) else "").strip()
+        if str(formulas[r - 1][col - 1] if r - 1 < len(formulas) and col - 1 < len(formulas[r - 1]) else "").startswith("="):
+            stale.append({**c, "now": "a formula"})
+        elif now != str(c.get("current", "")).strip():
+            stale.append({**c, "now": now})
+        else:
+            writes.append((r, col, int(c["new"]) if str(c["new"]).strip() else ""))
+            done.append({"week": c["week"], "label": c["label"], "cell": c["cell"], "old": now, "new": c["new"]})
+    copied = 0
+    for wk in setup or []:
+        try:
+            d = dt.date.fromisoformat(wk)
+        except ValueError:
+            continue
+        col = next((j for dd, j in weeks if dd == d), None)
+        src = _template_col(formulas, weeks, col) if col is not None else None
+        if src is not None:
+            copied += _copy_formulas(ws, values, formulas, src, col)
+    if writes:
+        sheets.write_cells(ws, writes)
+    log = push_history()
+    log.insert(0, {"at": time.time(), "cells": done, "formulas_copied": copied})
+    db.meta_set("gtm_push_log", json.dumps(log[:20]))
+    return {"written": len(writes), "stale": stale, "formulas_copied": copied}
