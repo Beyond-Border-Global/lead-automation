@@ -235,7 +235,8 @@ PIPEDRIVE_AUTO_WRITE = _get("PIPEDRIVE_AUTO_WRITE", "false").lower() in ("1", "t
 # alerts go (notify.py): the Google Chat space's incoming-webhook URL.
 HEALTH_CHECK_MINUTES = _get_int("HEALTH_CHECK_MINUTES", 15)
 RENDER_MEMORY_MB = _get_int("RENDER_MEMORY_MB", 512)            # the instance's RAM (Starter = 512)
-RENDER_MEMORY_ALERT_PCT = _get_float("RENDER_MEMORY_ALERT_PCT", 85)
+RENDER_MEMORY_ALERT_PCT = _get_float("RENDER_MEMORY_ALERT_PCT", 90)   # amber from here
+RENDER_MEMORY_RED_PCT = _get_float("RENDER_MEMORY_RED_PCT", 95)       # red from here
 RENDER_API_KEY = _get("RENDER_API_KEY")                          # optional: latest deploy status
 GCHAT_WEBHOOK_URL = _get("GCHAT_WEBHOOK_URL")
 # Mute: while true, nothing is posted to Google Chat (checks still run and are

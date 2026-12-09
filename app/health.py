@@ -240,6 +240,8 @@ def _state(res: dict, cap: float | None) -> str:
         return "off"
     if not res.get("api_ok"):
         return "down"
+    if res.get("critical"):
+        return "down"                                 # the server's memory is at 95% or more
     if res.get("warn"):
         return "low"                                  # e.g. the server's memory is high
     rem = res.get("remaining")
