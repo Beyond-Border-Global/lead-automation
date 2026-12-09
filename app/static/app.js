@@ -666,6 +666,7 @@ function pdRender(d) {
   const chip = (k, label, n) => `<button class="chan-chip${_pdF.seg === k ? " active" : ""}" data-seg="${k}" role="tab" aria-selected="${_pdF.seg === k}">${label} <span class="n">${n}</span></button>`;
   setHTML($("#pdSegs"), chip("all", "All", base.length) + ["create", "link", "update", "skipped", "error"].filter((k) => by[k] || _pdF.seg === k).map((k) => chip(k, _PD_LABEL[k], by[k] || 0)).join(""));
   $("#pdNewN").textContent = _pdNew.size ? `(${todo.filter((e) => _pdNew.has(pdId(e))).length})` : "";
+  $("#pdCount").textContent = d.plan.filter((e) => _PD_WRITABLE.has(e.status)).length;   // deals still to be pushed
   const synced = d.plan.length - todo.length;
   setHTML($("#pdSynced"), synced ? `${synced} lead(s) already synced and unchanged are hidden here: see <a href="#written">Written on Pipedrive</a>.` : "");
   const shown = todo.filter((e) => pdMatch(e));
@@ -767,7 +768,8 @@ $("#pdWriteBtn").addEventListener("click", async () => {
     const note = `Written to Pipedrive: ${picks.length - bad} lead(s)` + (bad ? `, ${bad} failed` : "") + " · details on the “Written on Pipedrive” page";
     m.className = bad ? "msg err" : "msg ok"; m.textContent = note;
     pdLoadWritten();
-setInterval(() => { if (location.hash === "#pipedrive" && !document.hidden && !_pdLoading) pdPreview("auto"); }, 60000);   // new deals appear by themselves
+setTimeout(() => { if (!_pdLoading) pdPreview("auto"); }, 1500);   // fills the sidebar number
+setInterval(() => { if (!document.hidden && !_pdLoading) pdPreview("auto"); }, 60000);   // new deals appear by themselves
     _pdSel.clear();
     await pdPreview(note);          // refresh the list: written leads drop out of it
   } catch (e) { m.className = "msg err"; m.textContent = e.message; pdPicked(); $("#pdPreviewBtn").disabled = false; }
