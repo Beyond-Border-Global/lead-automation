@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 
 import httpx
@@ -93,15 +94,19 @@ class Client:
             raise PipedriveError("Pipedrive writes are on hold (HOLD_GTM_PIPEDRIVE=true)")
         return self._req(method, path, json=payload)
 
-    def paged(self, path: str, **params) -> list[dict]:
-        out, start = [], 0
+    def iter_paged(self, path: str, **params):
+        """One page (500) at a time, so a long list is never held in memory whole."""
+        start = 0
         while True:
             body = self.get(path, start=start, limit=500, **params)
-            out += body.get("data") or []
+            yield from (body.get("data") or [])
             more = ((body.get("additional_data") or {}).get("pagination") or {})
             if not more.get("more_items_in_collection"):
-                return out
+                return
             start = more.get("next_start", start + 500)
+
+    def paged(self, path: str, **params) -> list[dict]:
+        return list(self.iter_paged(path, **params))
 
     # --- lookups (read-only) ---
     def find_person(self, email: str, phone: str) -> dict | None:
@@ -220,6 +225,34 @@ def _links() -> dict[str, dict]:
         return {}
 
 
+_DEALS_TTL = 90                       # seconds a read-only look at the deals is reused
+_deals_cache: dict = {"at": 0.0, "pipe": None, "idx": {}}
+_deals_lock = threading.Lock()         # one deal listing at a time: two at once doubled the memory
+
+
+def _deal_index(c: "Client", pipe_id, fresh: bool = False) -> dict[str, dict]:
+    """Every deal in the pipeline by its person's email / phone, keeping only what
+    the sync reads (id, title, person id). The full deal records (hundreds of
+    custom fields each) were what ran the server out of memory."""
+    with _deals_lock:
+        if not fresh and _deals_cache["pipe"] == pipe_id and time.time() - _deals_cache["at"] < _DEALS_TTL:
+            return _deals_cache["idx"]
+        idx: dict[str, dict] = {}
+        for d in c.iter_paged("/deals", status="all_not_deleted"):
+            if d.get("pipeline_id") != pipe_id or not isinstance(d.get("person_id"), dict):
+                continue
+            p = d["person_id"]
+            slim = {"id": d.get("id"), "title": d.get("title"), "person_id": {"value": p.get("value")}}
+            for e in p.get("email") or []:
+                if e.get("value"):
+                    idx.setdefault(e["value"].lower(), slim)
+            for ph in p.get("phone") or []:
+                if len(_digits(ph.get("value"))) >= 7:
+                    idx.setdefault("phone:" + _digits(ph["value"])[-9:], slim)
+        _deals_cache.update({"at": 0.0 if fresh else time.time(), "pipe": pipe_id, "idx": idx})
+        return idx
+
+
 def sync(live: bool = False, only: list[dict] | None = None, progress=None, note: str = "") -> dict:
     """Plan (dry run) or apply the sheet -> Pipedrive sync. Returns the plan:
     one entry per sheet row with what was / would be done.
@@ -241,17 +274,7 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
 
     # Every deal in the pipeline, indexed by its person's email/phone, so rows
     # that already have a deal (Pabbly's) get linked instead of duplicated.
-    by_contact: dict[str, dict] = {}
-    for d in c.paged("/deals", status="all_not_deleted"):
-        if d.get("pipeline_id") != pipe_id or not isinstance(d.get("person_id"), dict):
-            continue
-        p = d["person_id"]
-        for e in p.get("email") or []:
-            if e.get("value"):
-                by_contact.setdefault(e["value"].lower(), d)
-        for ph in p.get("phone") or []:
-            if len(_digits(ph.get("value"))) >= 7:
-                by_contact.setdefault("phone:" + _digits(ph["value"])[-9:], d)
+    by_contact = _deal_index(c, pipe_id, fresh=live)
 
     plan, counts = [], {"create": 0, "link": 0, "update": 0, "unchanged": 0, "skipped": 0, "error": 0}
     wanted = {int(o["row"]): o.get("key", "") for o in only or []}

@@ -7,7 +7,7 @@ function setHTML(el, html) { if (!el || el._html === html) return false; el._htm
 const _isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
 async function readResponse(r) {
-  const t = await r.text(); let d; try { d = JSON.parse(t); } catch { d = { detail: t.slice(0, 300) || `HTTP ${r.status}` }; }
+  const t = await r.text(); let d; try { d = JSON.parse(t); } catch { d = { detail: t.trimStart().startsWith("<") || [502, 503, 504].includes(r.status) ? "The server is restarting or busy. Wait a minute and refresh the page: anything already written is saved." : (t.slice(0, 300) || `HTTP ${r.status}`) }; }
   if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`); return d;
 }
 
@@ -614,7 +614,7 @@ loadStats().then((r) => { if (r) startPolling(); });
 const _PD_LABEL = { create: "New deal", link: "Has a deal already: marked duplicate, no new deal", update: "Changed — update", unchanged: "Up to date", skipped: "Not ready", error: "Error" };
 const _PD_DONE = { create: "Deal created", link: "Linked", update: "Updated", error: "Error" };
 const _PD_WRITABLE = new Set(["create", "link", "update"]);
-var _pdLoading = false;
+var _pdLoading = false, _pdWriting = false;
 let _pdPlan = null;
 // Segments + filters. The selection is kept by lead (row|key), so switching a
 // segment or filter never loses what's ticked; Write on Pipe writes all of it.
@@ -758,6 +758,7 @@ function pdProgress(j) {
 $("#pdWriteBtn").addEventListener("click", async () => {
   const picks = _pdPlan.plan.filter((e) => _pdSel.has(pdId(e)));
   if (!picks.length || !(await pdConfirm(picks))) return;
+  _pdWriting = true;
   const b = $("#pdWriteBtn"), m = $("#pdMsg"); b.disabled = true; $("#pdPreviewBtn").disabled = true; m.className = "msg"; m.textContent = "";
   try {
     let j = await readResponse(await fetch("/api/pipedrive/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: picks.map((e) => ({ row: e.row, key: e.key })) }) }));
@@ -768,14 +769,14 @@ $("#pdWriteBtn").addEventListener("click", async () => {
     const note = `Written to Pipedrive: ${picks.length - bad} lead(s)` + (bad ? `, ${bad} failed` : "") + " · details on the “Written on Pipedrive” page";
     m.className = bad ? "msg err" : "msg ok"; m.textContent = note;
     pdLoadWritten();
-setTimeout(() => { if (!_pdLoading) pdPreview("auto"); }, 1500);   // fills the sidebar number
-setInterval(() => { if (!document.hidden && !_pdLoading) pdPreview("auto"); pdLoadWritten(); }, 60000);   // new deals appear by themselves
     _pdSel.clear();
     await pdPreview(note);          // refresh the list: written leads drop out of it
   } catch (e) { m.className = "msg err"; m.textContent = e.message; pdPicked(); $("#pdPreviewBtn").disabled = false; }
-  finally { setTimeout(() => ($("#pdProgress").hidden = true), 2500); }
+  finally { _pdWriting = false; setTimeout(() => ($("#pdProgress").hidden = true), 2500); }
 });
 pdLoadWritten();
+setTimeout(() => { if (!_pdLoading) pdPreview("auto"); }, 1500);   // fills the sidebar number
+setInterval(() => { if (!document.hidden && !_pdLoading && !_pdWriting) { pdPreview("auto"); pdLoadWritten(); } }, 60000);   // new deals appear by themselves; paused while writing
 
 // ── GTM report: last recount, week by week, lead by lead ───────────────────
 let _gtm = null, _gtmWeek = "", _gtmKind = "all";
