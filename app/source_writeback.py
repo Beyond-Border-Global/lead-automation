@@ -169,3 +169,81 @@ def sync(channel_of, fields_of, live: bool = True) -> dict:
                 old = []
             db.meta_set("src_wb_log", json.dumps((log + old)[:5000]))
     return out
+
+
+def linkedin_after_push(channel_of, fields_of, written: list[dict]) -> dict:
+    """After a manual "Write on Pipe": put the LinkedIn link that was pushed to Pipedrive
+    back on the lead's row in the lead sheet (the "Linkedin Profile URL" column of the tab
+    it was read from), when it differs from what the row holds (empty, or the raw link the
+    lead typed). Nothing else is written, only leads in that push, never a blank link.
+    `written` = the plan entries Pipedrive accepted (create / link / update).
+    Each change is logged with its old value (meta "src_wb_log") so it can be undone."""
+    out = {"written": 0, "not_found": 0, "plan": []}
+    if not config.GOOGLE_SOURCE_SHEET_ID or config.HOLD_SOURCE_WRITES or not written:
+        return out
+    want = {}
+    for e in written:
+        k = (e.get("email") or "").strip().lower()
+        if k:
+            want[k] = e
+    leads = {}
+    for l in db.list_leads():
+        k = (l.get("email") or "").strip().lower()
+        if k in want and (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID:
+            leads[k] = l                                   # the newest lead with that email
+    if not leads:
+        return out
+    state = _state()
+    sh = sheets._client().open_by_key(config.GOOGLE_SOURCE_SHEET_ID)
+    titles = [t.strip() for t in (config.GOOGLE_SOURCE_TAB or "").split(",") if t.strip()] \
+        or [ws.title for ws in sh.worksheets()]
+    tabs = []
+    for title in titles:
+        if channel_of(title) == title:
+            continue                                       # not a lead tab, e.g. "[Import] SQL"
+        ws = sh.worksheet(title)
+        values = ws.get_all_values()
+        if not values:
+            continue
+        header = [_hkey(h) for h in values[0]]
+        col = lambda names, _h=header: next((_h.index(n) for n in names if n in _h), None)
+        lc, ec, pc = col(_COLUMNS["linkedin profile url"]), col(("email",)), col(("number",))
+        if lc is None or (ec is None and pc is None):
+            continue                                       # a tab with no LinkedIn column is left alone
+        tabs.append({"title": title, "ws": ws, "values": values, "channel": channel_of(title), "lc": lc,
+                     "dc": col(("date of lead", "date od lead", "timestamp")), "ec": ec, "pc": pc, "cells": []})
+    log = []
+    for l in leads.values():
+        new = fields_of(l).get("linkedin profile url", "")
+        if not new or state.get(f"li:{l['id']}") == new:
+            continue                                       # nothing to write, or already written
+        ch = l.get("channel") or ""
+        hit = None
+        for t in tabs:
+            g = _find_row_gap(t["values"], l, t["dc"], t["ec"], t["pc"])
+            if g and (hit is None or (g[0], t["channel"] != ch) < (hit[2], hit[0]["channel"] != ch)):
+                hit = (t, g[1], g[0])
+        if hit is None:
+            out["not_found"] += 1
+            continue
+        t, row, _ = hit
+        cur = t["values"][row][t["lc"]].strip() if t["lc"] < len(t["values"][row]) else ""
+        state[f"li:{l['id']}"] = new
+        if new == cur:
+            continue
+        t["cells"].append({"range": rowcol_to_a1(row + 1, t["lc"] + 1), "values": [[new]]})
+        out["plan"].append({"lead": l["id"], "tab": t["title"], "row": row + 1, "old": cur, "new": new})
+        log.append({"at": time.time(), "lead": l["id"], "tab": t["title"], "row": row + 1,
+                    "field": "linkedin profile url", "old": cur, "new": new})
+    for t in tabs:
+        if t["cells"]:
+            t["ws"].batch_update(t["cells"], value_input_option="RAW")
+            out["written"] += len(t["cells"])
+    db.meta_set("src_wb", json.dumps(state))
+    if log:
+        try:
+            old = json.loads(db.meta_get("src_wb_log", "[]") or "[]")
+        except ValueError:
+            old = []
+        db.meta_set("src_wb_log", json.dumps((log + old)[:5000]))
+    return out
