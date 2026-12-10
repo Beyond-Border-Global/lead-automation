@@ -19,6 +19,7 @@ refuses otherwise, so nothing can reach the CRM by accident.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import threading
@@ -230,6 +231,20 @@ _deals_cache: dict = {"at": 0.0, "pipe": None, "idx": {}}
 _deals_lock = threading.Lock()         # one deal listing at a time: two at once doubled the memory
 
 
+def _when(v) -> float:
+    """Pipedrive time ("2026-01-30 05:31:03", UTC) as a unix time; 0 if unknown."""
+    try:
+        return dt.datetime.strptime(str(v).replace("T", " ")[:19], "%Y-%m-%d %H:%M:%S").replace(
+            tzinfo=dt.timezone.utc).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _is_recent(deal: dict) -> bool:
+    days = config.PIPEDRIVE_LINK_MAX_DAYS
+    return days <= 0 or (deal.get("ts") or 0) >= time.time() - days * 86400
+
+
 def _deal_index(c: "Client", pipe_id, fresh: bool = False) -> dict[str, dict]:
     """Every deal in the pipeline by its person's email / phone, keeping only what
     the sync reads (id, title, person id). The full deal records (hundreds of
@@ -242,7 +257,8 @@ def _deal_index(c: "Client", pipe_id, fresh: bool = False) -> dict[str, dict]:
             if d.get("pipeline_id") != pipe_id or not isinstance(d.get("person_id"), dict):
                 continue
             p = d["person_id"]
-            slim = {"id": d.get("id"), "title": d.get("title"), "person_id": {"value": p.get("value")}}
+            slim = {"id": d.get("id"), "title": d.get("title"), "person_id": {"value": p.get("value")},
+                    "ts": _when(d.get("update_time")) or _when(d.get("add_time"))}
             for e in p.get("email") or []:
                 if e.get("value"):
                     idx.setdefault(e["value"].lower(), slim)
@@ -361,6 +377,10 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
     digits = _digits(r.get("number", ""))
     deal = by_contact.get(r.get("email", "").lower() or "-") or \
         (by_contact.get("phone:" + digits[-9:]) if len(digits) >= 7 else None)
+    if deal and not _is_recent(deal):                    # an old deal does not stop a new one
+        entry["notes"].append(f"old deal #{deal['id']} “{deal.get('title')}” ignored: not touched in "
+                              f"{config.PIPEDRIVE_LINK_MAX_DAYS} days")
+        deal = None
     if deal:                                             # already has a deal (Pabbly's): link it
         # The deal is left exactly as it is (no rename, no owner change); only
         # LATER changes to the row update it. The person's fields are filled in.

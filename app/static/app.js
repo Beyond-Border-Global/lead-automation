@@ -798,7 +798,7 @@ function gtmRender() {
   setHTML($("#gtmKinds"), [["all", "All", leads.length], ...Object.keys(_GTM_KIND).map((k) => [k, _GTM_KIND[k], by[k] || 0])].map(([k, label, n]) => `<button class="chan-chip${_gtmKind === k ? " active" : ""}" data-kind="${k}" role="tab">${label} <span class="n">${n}</span></button>`).join(""));
   const shown = leads.filter((l) => _gtmKind === "all" || l.kind === _gtmKind);
   setHTML($("#gtmRows"), shown.map((l) => `<tr><td>${esc(fmt(l.date))}</td><td><b>${esc(l.name)}</b><div class="subtle">${esc(l.email || l.phone)}${l.form ? " · " + esc(l.form) : ""}</div></td><td>${esc(_CHAN_TAB[l.channel] || l.channel)}${l.heard ? `<div class="subtle">${esc(l.heard)}</div>` : ""}</td>
-    <td>${l.kind === "counted" ? esc(l.row) : `<span class="gtm-kind ${l.kind === "repeat" ? "repeat" : "reeng"}">${esc(_GTM_KIND[l.kind])}</span>`}</td><td>${l.kind === "counted" ? esc(l.ae || "Not distributed") : ""}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">No leads here.</td></tr>`);
+    <td>${l.kind === "counted" ? esc(l.row) : `<span class="gtm-kind ${l.kind === "repeat" ? "repeat" : "reeng"}">${esc(_GTM_KIND[l.kind])}</span>`}</td><td>${l.kind === "counted" ? esc(l.ae || "Not distributed") : ""}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">${(d.history || []).length ? `Nothing is waiting: every deal written on Pipedrive so far is already in the GTM sheet (last push ${new Date(d.history[0].at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, see “Pushed before” below).` : "No leads here."}</td></tr>`);
 }
 let _gtmShowAll = false, _gtmLoading = false, _gtmArmed = 0;
 const fmtDay = (iso) => { const [y, m, dd] = iso.split("-"); return `${+m}/${+dd}/${y}`; };
