@@ -1533,6 +1533,22 @@ def pipedrive_sync(body: dict | None = None) -> JSONResponse:
     return JSONResponse(_pd_job)
 
 
+@app.post("/api/pipedrive/linkedin-writeback")
+def pipedrive_linkedin_writeback(body: dict | None = None) -> JSONResponse:
+    """Catch-up for leads already pushed to Pipedrive (in the last `hours`, default 24) whose
+    LinkedIn link has not been written back to the lead sheet yet, e.g. pushed before this
+    existed. Same rules as after Write on Pipe: only LinkedIn, every row with the email."""
+    hours = float((body or {}).get("hours") or 24)
+    cut = time.time() - hours * 3600
+    done = [e for e in pipedrive.written()
+            if (e.get("at") or 0) >= cut and e.get("status") in ("create", "link", "update")]
+    try:
+        res = source_writeback.linkedin_after_push(_channel_from_tab, _dest_fields, done)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"Could not write back: {str(e)[:200]}")
+    return JSONResponse({"checked": len(done), **res})
+
+
 @app.get("/api/pipedrive/job")
 def pipedrive_job() -> JSONResponse:
     """Progress of the current / last Pipedrive write."""
