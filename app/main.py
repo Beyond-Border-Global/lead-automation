@@ -1510,7 +1510,16 @@ def pipedrive_sync(body: dict | None = None) -> JSONResponse:
 
     def work():
         try:
-            _pd_job["result"] = pipedrive.sync(live=True, only=only, progress=progress)
+            res = pipedrive.sync(live=True, only=only, progress=progress)
+            # Only now, after the manual push: the LinkedIn link that went to Pipedrive is put back
+            # on the lead's row in the lead sheet. Never fails the push.
+            try:
+                ok = [e for e in res.get("plan", []) if e.get("status") in ("create", "link", "update")]
+                li = source_writeback.linkedin_after_push(_channel_from_tab, _dest_fields, ok)
+                res["linkedin_sheet"] = {"written": li["written"], "not_found": li["not_found"]}
+            except Exception as e:  # noqa: BLE001
+                res["linkedin_sheet"] = {"written": 0, "not_found": 0, "issue": str(e)[:200]}
+            _pd_job["result"] = res
             _pd_job["done"] = _pd_job["total"]
         except (pipedrive.PipedriveError, sheets.SheetsError) as e:
             _pd_job["error"] = str(e)

@@ -766,7 +766,7 @@ $("#pdWriteBtn").addEventListener("click", async () => {
     while (j.running) { await new Promise((r) => setTimeout(r, 700)); j = await readResponse(await fetch("/api/pipedrive/job")); pdProgress(j); }
     if (j.error) throw new Error(j.error);
     const d = j.result, bad = d.counts.error || 0;
-    const note = `Written to Pipedrive: ${picks.length - bad} lead(s)` + (bad ? `, ${bad} failed` : "") + " · details on the “Written on Pipedrive” page";
+    const note = `Written to Pipedrive: ${picks.length - bad} lead(s)` + (bad ? `, ${bad} failed` : "") + " · details on the “Written on Pipedrive” page" + (d.linkedin_sheet ? (d.linkedin_sheet.issue ? ` · LinkedIn not written back to the lead sheet: ${d.linkedin_sheet.issue}` : d.linkedin_sheet.written ? ` · LinkedIn written back to the lead sheet: ${d.linkedin_sheet.written}` : "") : "");
     m.className = bad ? "msg err" : "msg ok"; m.textContent = note;
     pdLoadWritten();
     _pdSel.clear();
