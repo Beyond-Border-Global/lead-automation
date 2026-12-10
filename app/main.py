@@ -1462,7 +1462,7 @@ def _mark_has_deal_duplicates(plan: dict) -> None:
             l = by_email.get((e.get("email") or "").lower())
             if e.get("status") == "link" and l and not l.get("deal_id"):
                 db.update_lead(l["id"], prior_status=l.get("status"), status="duplicate",
-                               dup_reason=f"Already has a deal in Pipedrive (#{e.get(deal_id)}): no new deal was made")
+                               dup_reason=f"Already has a deal in Pipedrive (#{e.get('deal_id')}): no new deal was made")
     except Exception:  # noqa: BLE001 — marking is a courtesy; never fail the preview
         pass
 
