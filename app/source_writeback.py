@@ -24,7 +24,7 @@ import time
 from gspread.utils import rowcol_to_a1
 
 from . import config, db, sheets
-from .gtm import _hkey
+from .gtm import _digits, _hkey
 from .source_status import _find_row_gap
 
 # Pipedrive-sheet field -> header(s) it goes under in a source tab.
@@ -177,6 +177,7 @@ def linkedin_after_push(channel_of, fields_of, written: list[dict]) -> dict:
     it was read from), when it differs from what the row holds (empty, or the raw link the
     lead typed). Nothing else is written, only leads in that push, never a blank link.
     `written` = the plan entries Pipedrive accepted (create / link / update).
+    Every row that holds the lead's email, on every lead tab, is updated.
     Each change is logged with its old value (meta "src_wb_log") so it can be undone."""
     out = {"written": 0, "not_found": 0, "plan": []}
     if not config.GOOGLE_SOURCE_SHEET_ID or config.HOLD_SOURCE_WRITES or not written:
@@ -217,24 +218,30 @@ def linkedin_after_push(channel_of, fields_of, written: list[dict]) -> dict:
         new = fields_of(l).get("linkedin profile url", "")
         if not new or state.get(f"li:{l['id']}") == new:
             continue                                       # nothing to write, or already written
-        ch = l.get("channel") or ""
-        hit = None
+        # Every row with this email, on every lead tab (a lead that came in twice, or on
+        # several tabs, is updated everywhere). A lead with no email is matched by phone.
+        email = (l.get("email") or "").strip().lower()
+        phone = _digits(l.get("phone"))[-9:]
+        found = 0
         for t in tabs:
-            g = _find_row_gap(t["values"], l, t["dc"], t["ec"], t["pc"])
-            if g and (hit is None or (g[0], t["channel"] != ch) < (hit[2], hit[0]["channel"] != ch)):
-                hit = (t, g[1], g[0])
-        if hit is None:
+            for i, r in enumerate(t["values"][1:], start=1):
+                cell = lambda c: (r[c].strip() if c is not None and c < len(r) else "")
+                same = (cell(t["ec"]).lower() == email) if email else \
+                    (len(phone) >= 7 and _digits(cell(t["pc"]))[-9:] == phone)
+                if not same:
+                    continue
+                found += 1
+                cur = cell(t["lc"])
+                if cur == new:
+                    continue
+                t["cells"].append({"range": rowcol_to_a1(i + 1, t["lc"] + 1), "values": [[new]]})
+                out["plan"].append({"lead": l["id"], "tab": t["title"], "row": i + 1, "old": cur, "new": new})
+                log.append({"at": time.time(), "lead": l["id"], "tab": t["title"], "row": i + 1,
+                            "field": "linkedin profile url", "old": cur, "new": new})
+        if not found:
             out["not_found"] += 1
             continue
-        t, row, _ = hit
-        cur = t["values"][row][t["lc"]].strip() if t["lc"] < len(t["values"][row]) else ""
         state[f"li:{l['id']}"] = new
-        if new == cur:
-            continue
-        t["cells"].append({"range": rowcol_to_a1(row + 1, t["lc"] + 1), "values": [[new]]})
-        out["plan"].append({"lead": l["id"], "tab": t["title"], "row": row + 1, "old": cur, "new": new})
-        log.append({"at": time.time(), "lead": l["id"], "tab": t["title"], "row": row + 1,
-                    "field": "linkedin profile url", "old": cur, "new": new})
     for t in tabs:
         if t["cells"]:
             t["ws"].batch_update(t["cells"], value_input_option="RAW")
