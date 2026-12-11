@@ -141,6 +141,12 @@ def best_profile(candidates: list[dict]) -> tuple[float, str, Optional[dict]]:
         return 0.0, "No LinkedIn profile found for this lead.", None
     ok = [c for c in lis if _guard(c) != "mismatch"]
     best = max(ok or lis, key=_rank)
+    sig = best.get("signals") or {}
+    tied = bool(sig.get("name")) and any(sig.get(k) for k in ("company", "school", "location", "role"))
+    if _sc(best) < config.LINKEDIN_MIN_SCORE and not tied:
+        return 0.0, ("A LinkedIn was found but nothing ties it to this lead (score %.2f: name %s, nothing else "
+                     "matching), so it is NOT used. " % (_sc(best), "matched" if sig.get("name") else "did not match"))\
+            + (best.get("reasoning") or ""), None
     note = ("Closest LinkedIn found (not verified as theirs — score %.2f). " % _sc(best))
     if not ok:
         note += "It doesn't show the company/designation the lead gave. "
