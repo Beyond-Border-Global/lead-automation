@@ -1708,6 +1708,38 @@ def _accept_lead(lead: dict, by: str = "reviewer") -> None:
                    reasoning=f"Accepted by {by}. " + (lead.get("reasoning") or ""), **fields)
 
 
+@app.post("/api/leads/{lead_id}/clear-linkedin")
+def clear_linkedin(lead_id: int) -> JSONResponse:
+    """The LinkedIn the agent picked is the wrong person: drop it from the lead and blank it (and the
+    name taken from it) in the Pipedrive sheet row of this lead, if that row is not written yet."""
+    lead = db.get_lead(lead_id)
+    if not lead:
+        raise HTTPException(404, "Lead not found")
+    db.update_lead(lead_id, chosen={}, confidence=0.0,
+                   reasoning="LinkedIn removed by hand: it was not the same person.")
+    fixed = []
+    email = (lead.get("email") or "").strip().lower()
+    if email:
+        try:
+            ws, values = sheets.open_dest()
+            cols = {}
+            for i, h in enumerate(values[0] if values else []):
+                cols.setdefault(_hkey(h), i)
+            ie, il, inm = cols.get("email"), cols.get("linkedin profile url"), cols.get("name")
+            cells = []
+            for n, row in enumerate(values[1:], start=2):
+                if ie is not None and ie < len(row) and row[ie].strip().lower() == email:
+                    if il is not None:
+                        cells.append((n, il + 1, ""))
+                    if inm is not None and lead.get("name"):
+                        cells.append((n, inm + 1, lead["name"]))
+                    fixed.append(n)
+            sheets.write_cells(ws, cells)
+        except sheets.SheetsError as e:
+            raise HTTPException(502, str(e))
+    return JSONResponse({"ok": True, "sheet_rows_fixed": fixed})
+
+
 @app.post("/api/leads/{lead_id}/choose")
 def choose(lead_id: int, body: dict) -> JSONResponse:
     lead = db.get_lead(lead_id)

@@ -86,6 +86,10 @@ REVIEW_AGENT_ACCEPT_SCORE = _get_float("REVIEW_AGENT_ACCEPT_SCORE", 0.6)
 # is ordering-only; the displayed score is unchanged. Wrong-person LinkedIn hits
 # (low score) are NOT boosted, so they can't win.
 LINKEDIN_BOOST = _get_float("LINKEDIN_BOOST", 0.15)
+# The bar for a LinkedIn the agent only GUESSED (not verified): it is used only if its score is at least
+# this, or if the full name matched AND something else did too (company, school, location, role).
+# Below that the lead gets no LinkedIn rather than someone else's.
+LINKEDIN_MIN_SCORE = _get_float("LINKEDIN_MIN_SCORE", 0.45)
 
 
 def _get_list(name: str, default: str) -> list[str]:
