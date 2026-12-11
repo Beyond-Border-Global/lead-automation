@@ -122,6 +122,13 @@ AE_DIRECTORY = _get_directory(
     "Rahul:32114362:Rahul Bamal,Rocio:32884736:Rocio Hernandez,Juline:33126230:Juline",
 )
 
+# Mailbox of each AE (same keys as AE_DIRECTORY): who a returning lead's alert is addressed to.
+# "Rocio" = R. Hernandez. A deal owned by anyone not listed here is flagged for manual review.
+AE_EMAILS = {k.strip().lower(): v.strip() for k, _, v in
+             (e.partition(":") for e in _get(
+                 "AE_EMAILS", "Rocio:rhernandez@beyondborder.co.uk,Juline:juline@beyondborder.co.uk,"
+                              "Vansh:vansh@beyondborder.co.uk,Agustina:agustina@beyondborder.co.uk").split(",")) if k and v}
+
 # Weekly GTM report: this week's and last week's channel and AE SQL cells are
 # recounted from the source sheet (see gtm.py) and overwritten.
 # Blank GTM_SHEET_ID disables it. Rows are found by their label in column B.

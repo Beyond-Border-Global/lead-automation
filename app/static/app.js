@@ -611,9 +611,22 @@ refresh();
 loadStats().then((r) => { if (r) startPolling(); });
 
 // ── Pipedrive: preview (read-only) + write the ticked leads ─────────────────
-const _PD_LABEL = { create: "New deal", link: "Has a deal already: marked duplicate, no new deal", update: "Changed — update", unchanged: "Up to date", skipped: "Not ready", error: "Error" };
+const _PD_LABEL = { create: "New deal", link: "Has a deal already: marked duplicate, no new deal", update: "Changed — update", duplicate: "DUPLICATE: existing lead", unchanged: "Up to date", skipped: "Not ready", error: "Error" };
 const _PD_DONE = { create: "Deal created", link: "Linked", update: "Updated", error: "Error" };
-const _PD_WRITABLE = new Set(["create", "link", "update"]);
+const _PD_WRITABLE = new Set(["create", "link", "update", "duplicate"]);
+const pdCan = (e) => _PD_WRITABLE.has(e.status) && !(e.dup && e.dup.blocked);   // a duplicate that needs a manual check can't be written
+const _DUP_MSG = "This is an existing lead. Clicking 'Write on Pipe' will notify the existing deal owner, update the existing deal with newly submitted information, and reopen the deal if it is currently marked as Lost.";
+function pdDup(e) {
+  const x = e.dup; if (!x) return "";
+  const dl = x.deal || {}, n = x.notify || {}, info = Object.entries(x.new_info || {});
+  const st = n.status === "Sent" ? "ok" : n.status === "Failed" ? "err" : "";
+  return `<div class="pd-dup"><div class="pd-dupmsg">${esc(_DUP_MSG)}</div>
+    <div>Existing deal: ${dl.url ? `<a href="${esc(dl.url)}" target="_blank" rel="noopener">#${dl.id} ${esc(dl.title || "")} ↗</a>` : "#" + dl.id} · owner <b>${esc(dl.owner || "?")}</b> · status <b>${esc(dl.status || "?")}</b></div>
+    <div>Deal will be reopened: <b>${x.reopen ? "Yes (it is Lost)" : x.won ? "No (Won: stays Won, flagged for the AE)" : "No (stays as it is)"}</b>${(x.merge || []).length ? " · will merge duplicate deal " + x.merge.map((m) => "#" + m.id).join(", ") + " into it" : ""}</div>
+    <div>Notify: ${esc(n.to || "nobody (owner is not a known AE)")} · <span class="msg ${st}">${esc(n.status || "Pending")}</span></div>
+    <div>Newly submitted: ${info.length ? info.map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join(" · ") : "nothing new, the submission is still recorded in a note"}</div>
+    ${x.review ? `<div class="msg err">⚠ ${esc(x.review)}</div>` : ""}</div>`;
+}
 var _pdLoading = false, _pdWriting = false;
 let _pdPlan = null;
 // Segments + filters. The selection is kept by lead (row|key), so switching a
@@ -651,7 +664,7 @@ function pdOptions(sel, label, values, cur) {
 function pdRender(d) {
   if (d) {
     _pdPlan = d;
-    const live = new Set(d.plan.filter((e) => _PD_WRITABLE.has(e.status)).map(pdId));
+    const live = new Set(d.plan.filter(pdCan).map(pdId));
     [..._pdSel].forEach((k) => { if (!live.has(k)) _pdSel.delete(k); });
     pdOptions($("#pdAe"), "AEs", [...new Set(d.plan.map((e) => e.owner || "—"))].sort(), _pdF.ae);
     pdOptions($("#pdSource"), "sources", [...new Set(d.plan.map((e) => e.source || "—"))].sort(), _pdF.source);
@@ -664,19 +677,19 @@ function pdRender(d) {
   const base = todo.filter((e) => pdMatch(e, true)), by = {};
   base.forEach((e) => (by[e.status] = (by[e.status] || 0) + 1));
   const chip = (k, label, n) => `<button class="chan-chip${_pdF.seg === k ? " active" : ""}" data-seg="${k}" role="tab" aria-selected="${_pdF.seg === k}">${label} <span class="n">${n}</span></button>`;
-  setHTML($("#pdSegs"), chip("all", "All", base.length) + ["create", "link", "update", "skipped", "error"].filter((k) => by[k] || _pdF.seg === k).map((k) => chip(k, _PD_LABEL[k], by[k] || 0)).join(""));
+  setHTML($("#pdSegs"), chip("all", "All", base.length) + ["create", "duplicate", "link", "update", "skipped", "error"].filter((k) => by[k] || _pdF.seg === k).map((k) => chip(k, _PD_LABEL[k], by[k] || 0)).join(""));
   $("#pdNewN").textContent = _pdNew.size ? `(${todo.filter((e) => _pdNew.has(pdId(e))).length})` : "";
-  $("#pdCount").textContent = d.plan.filter((e) => _PD_WRITABLE.has(e.status)).length;   // deals still to be pushed
+  $("#pdCount").textContent = d.plan.filter(pdCan).length;   // deals still to be pushed
   const synced = d.plan.length - todo.length;
   setHTML($("#pdSynced"), synced ? `${synced} lead(s) already synced and unchanged are hidden here: see <a href="#written">Written on Pipedrive</a>.` : "");
   const shown = todo.filter((e) => pdMatch(e));
-  setHTML($("#pdRows"), shown.map((e) => `<tr><td>${_PD_WRITABLE.has(e.status) ? `<input type="checkbox" class="pd-pick" data-id="${esc(pdId(e))}"${_pdSel.has(pdId(e)) ? " checked" : ""} />` : ""}</td><td>${e.row}</td><td><b>${esc(e.name)}</b>${_pdNew.has(pdId(e)) ? '<span class="pd-new">NEW</span>' : ""}<div class="subtle">${esc(e.email)}${(e.linkedin || "").toLowerCase().startsWith("http") ? ` · <a href="${esc(e.linkedin)}" target="_blank" rel="noopener">LinkedIn</a>` : ""}${e.day ? " · " + esc(e.day) : ""}${e.source ? " · " + esc(e.source) : ""}</div></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
-    <td><span class="pd-tag pd-${e.status}">${_PD_LABEL[e.status] || e.status}</span>${pdWhat(e)}</td></tr>`).join("")
+  setHTML($("#pdRows"), shown.map((e) => `<tr><td>${pdCan(e) ? `<input type="checkbox" class="pd-pick" data-id="${esc(pdId(e))}"${_pdSel.has(pdId(e)) ? " checked" : ""} />` : ""}</td><td>${e.row}</td><td><b>${esc(e.name)}</b>${_pdNew.has(pdId(e)) ? '<span class="pd-new">NEW</span>' : ""}<div class="subtle">${esc(e.email)}${(e.linkedin || "").toLowerCase().startsWith("http") ? ` · <a href="${esc(e.linkedin)}" target="_blank" rel="noopener">LinkedIn</a>` : ""}${e.day ? " · " + esc(e.day) : ""}${e.source ? " · " + esc(e.source) : ""}</div></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
+    <td><span class="pd-tag pd-${e.status}">${_PD_LABEL[e.status] || e.status}</span>${pdWhat(e)}${pdDup(e)}</td></tr>`).join("")
     || `<tr><td colspan="6" class="empty">${!d.plan.length ? "The Pipedrive sheet is empty." : !todo.length ? "Everything in the sheet is already synced. 🎉" : "No leads match these filters."}</td></tr>`);
   const nNew = base.filter((e) => e.status === "create").length, nLink = base.filter((e) => e.status === "link").length;
   $("#pdPickNew").textContent = `Select all new deals (${nNew})`; $("#pdPickNew").disabled = !nNew;
   $("#pdPickLink").textContent = `Select all with a deal (${nLink})`; $("#pdPickLink").disabled = !nLink;
-  const vis = shown.filter((e) => _PD_WRITABLE.has(e.status));
+  const vis = shown.filter(pdCan);
   $("#pdAll").checked = vis.length > 0 && vis.every((e) => _pdSel.has(pdId(e))); $("#pdAll").disabled = !vis.length;
   pdPicked(shown.length, todo.length);
 }
@@ -738,7 +751,7 @@ $("#pdPreviewBtn").addEventListener("click", () => pdPreview());
 function pdConfirm(picks) {
   const nNew = picks.filter((e) => e.status === "create").length;
   $("#pdConfirmTitle").textContent = `Write ${picks.length} lead(s) to Pipedrive?`;
-  setHTML($("#pdConfirmBody"), `<ul>${picks.map((e) => `<li><b>${esc(e.name)}</b>: ${_PD_LABEL[e.status]}${e.status === "create" ? ` “${esc(e.title)}” → ${esc(e.owner)}` : ""}</li>`).join("")}</ul>`
+  setHTML($("#pdConfirmBody"), `<ul>${picks.map((e) => `<li><b>${esc(e.name)}</b>: ${_PD_LABEL[e.status]}${e.status === "duplicate" ? " (notifies the deal owner, updates the existing deal)" : ""}${e.status === "create" ? ` “${esc(e.title)}” → ${esc(e.owner)}` : ""}</li>`).join("")}</ul>`
     + (nNew ? `<p class="subtle">This creates <b>${nNew}</b> deal(s) in Pipedrive.</p>` : ""));
   const box = $("#pdConfirm"); box.hidden = false; $("#pdConfirmYes").focus();
   return new Promise((resolve) => {
