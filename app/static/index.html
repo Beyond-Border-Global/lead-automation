@@ -302,6 +302,26 @@
     </div>
   </div>
 
+  <div id="pdEdit" class="pd-modal" hidden>
+    <div class="pd-modal-box panel" role="dialog" aria-modal="true" aria-labelledby="pdEditTitle">
+      <h3 id="pdEditTitle">Edit lead</h3>
+      <p class="subtle">Changes the lead's row in the Pipedrive sheet and the lead itself. Nothing goes to Pipedrive until you press Write on Pipe.</p>
+      <div class="pd-edit-grid">
+        <label>Name<input id="pdEdName" type="text" /></label>
+        <label>Email<input id="pdEdEmail" type="email" /></label>
+        <label>Phone<input id="pdEdNumber" type="text" /></label>
+        <label>LinkedIn profile<input id="pdEdLinkedin" type="text" placeholder="https://www.linkedin.com/in/…" /></label>
+        <label>Visa interested in<input id="pdEdVisa" type="text" /></label>
+        <label>Company<input id="pdEdCompany" type="text" /></label>
+        <label>Designation<input id="pdEdDesignation" type="text" /></label>
+      </div>
+      <div id="pdEdMsg" class="msg"></div>
+      <div class="pd-modal-actions">
+        <button class="btn ghost" id="pdEdNo">Cancel</button>
+        <button class="btn primary" id="pdEdYes">Save</button>
+      </div>
+    </div>
+  </div>
   <div id="pdConfirm" class="pd-modal" hidden>
     <div class="pd-modal-box panel" role="dialog" aria-modal="true" aria-labelledby="pdConfirmTitle">
       <h3 id="pdConfirmTitle">Write to Pipedrive?</h3>
@@ -316,6 +336,6 @@
   <div id="drawer" class="drawer">
     <div class="drawer-panel"><button class="drawer-close" id="drawerClose">✕</button><div id="drawerBody"></div></div>
   </div>
-  <script src="/static/app.js?v=72"></script>
+  <script src="/static/app.js?v=73"></script>
 </body>
 </html>

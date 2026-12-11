@@ -683,7 +683,7 @@ function pdRender(d) {
   const synced = d.plan.length - todo.length;
   setHTML($("#pdSynced"), synced ? `${synced} lead(s) already synced and unchanged are hidden here: see <a href="#written">Written on Pipedrive</a>.` : "");
   const shown = todo.filter((e) => pdMatch(e));
-  setHTML($("#pdRows"), shown.map((e) => `<tr><td>${pdCan(e) ? `<input type="checkbox" class="pd-pick" data-id="${esc(pdId(e))}"${_pdSel.has(pdId(e)) ? " checked" : ""} />` : ""}</td><td>${e.row}</td><td><b>${esc(e.name)}</b>${_pdNew.has(pdId(e)) ? '<span class="pd-new">NEW</span>' : ""}<div class="subtle">${esc(e.email)}${(e.linkedin || "").toLowerCase().startsWith("http") ? ` · <a href="${esc(e.linkedin)}" target="_blank" rel="noopener">LinkedIn</a>` : ""}${e.day ? " · " + esc(e.day) : ""}${e.source ? " · " + esc(e.source) : ""}</div></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
+  setHTML($("#pdRows"), shown.map((e) => `<tr><td>${pdCan(e) ? `<input type="checkbox" class="pd-pick" data-id="${esc(pdId(e))}"${_pdSel.has(pdId(e)) ? " checked" : ""} />` : ""}</td><td>${e.row}</td><td><b>${esc(e.name)}</b>${_pdNew.has(pdId(e)) ? '<span class="pd-new">NEW</span>' : ""}<div class="subtle">${esc(e.email)}${(e.linkedin || "").toLowerCase().startsWith("http") ? ` · <a href="${esc(e.linkedin)}" target="_blank" rel="noopener">LinkedIn</a>` : ""}${e.day ? " · " + esc(e.day) : ""}${e.source ? " · " + esc(e.source) : ""}</div><button class="btn ghost pd-edit" data-id="${esc(pdId(e))}" title="Fix the email, LinkedIn, phone… before it goes to Pipedrive">✎ Edit</button></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
     <td><span class="pd-tag pd-${e.status}">${_PD_LABEL[e.status] || e.status}</span>${pdWhat(e)}${pdDup(e)}</td></tr>`).join("")
     || `<tr><td colspan="6" class="empty">${!d.plan.length ? "The Pipedrive sheet is empty." : !todo.length ? "Everything in the sheet is already synced. 🎉" : "No leads match these filters."}</td></tr>`);
   const nNew = base.filter((e) => e.status === "create").length, nLink = base.filter((e) => e.status === "link").length;
@@ -768,6 +768,34 @@ function pdProgress(j) {
   $("#pdProgNum").textContent = total ? `${done} of ${total}` : "";
   $("#pdBarFill").style.width = (total ? Math.round((done / total) * 100) : 0) + "%";
 }
+// ── Edit a lead here before it is written (email, LinkedIn, phone…) ──
+let _pdEditing = null;
+const _PD_ED = { name: "#pdEdName", email: "#pdEdEmail", number: "#pdEdNumber", linkedin: "#pdEdLinkedin", visa: "#pdEdVisa", company: "#pdEdCompany", designation: "#pdEdDesignation" };
+$("#pdRows").addEventListener("click", (ev) => {
+  const b = ev.target.closest(".pd-edit"); if (!b || !_pdPlan) return;
+  const e = _pdPlan.plan.find((x) => pdId(x) === b.dataset.id); if (!e) return;
+  _pdEditing = e;
+  for (const k in _PD_ED) $(_PD_ED[k]).value = e[k] || "";
+  $("#pdEditTitle").textContent = "Edit " + (e.name || "lead");
+  $("#pdEdMsg").className = "msg"; $("#pdEdMsg").textContent = "";
+  $("#pdEdit").hidden = false; $("#pdEdLinkedin").focus();
+});
+$("#pdEdNo").onclick = () => ($("#pdEdit").hidden = true);
+$("#pdEdit").addEventListener("click", (ev) => { if (ev.target === $("#pdEdit")) $("#pdEdit").hidden = true; });
+$("#pdEdYes").onclick = async () => {
+  const e = _pdEditing, m = $("#pdEdMsg"), b = $("#pdEdYes"); if (!e) return;
+  const changes = {};
+  for (const k in _PD_ED) { const v = $(_PD_ED[k]).value.trim(); if (v !== (e[k] || "").trim()) changes[k] = v; }
+  if (!Object.keys(changes).length) { $("#pdEdit").hidden = true; return; }
+  b.disabled = true; m.className = "msg"; m.textContent = "Saving…";
+  try {
+    await readResponse(await fetch("/api/pipedrive/edit-row", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: e.row, key: e.key, changes }) }));
+    $("#pdEdit").hidden = true; _pdSel.delete(pdId(e)); _pdSel.add(`${e.row}|${(changes.email || e.email || "").toLowerCase() || e.key}`);
+    await pdPreview("saved");
+    const pm = $("#pdMsg"); pm.className = "msg ok"; pm.textContent = `Saved ${e.name}: ${Object.keys(changes).join(", ")} · nothing sent to Pipedrive yet`;
+  } catch (err) { m.className = "msg err"; m.textContent = err.message; }
+  finally { b.disabled = false; }
+};
 $("#pdWriteBtn").addEventListener("click", async () => {
   const picks = _pdPlan.plan.filter((e) => _pdSel.has(pdId(e)));
   if (!picks.length || !(await pdConfirm(picks))) return;
