@@ -27,7 +27,7 @@ import time
 
 import httpx
 
-from . import config, db, sheets
+from . import config, db, duplicates, sheets
 from .gtm import _parse_date
 
 API = "https://api.pipedrive.com/v1"
@@ -128,7 +128,28 @@ class Client:
                 if any(_same_phone(want, _digits(p)) for p in i["item"].get("phones") or [])]
         return min(same, key=lambda p: p["id"]) if same else None
 
+    def person_by_linkedin(self, url: str, key: str) -> dict | None:
+        """The contact whose LinkedIn field is this profile (read-only); None if none / not sure."""
+        slug = duplicates._slug(url)
+        if len(slug) < 4 or not key:
+            return None
+        items = (self.get("/persons/search", term=slug, fields="custom_fields").get("data") or {}).get("items") or []
+        same = []
+        for i in items:
+            it = i["item"]
+            vals = [v for v in (it.get("custom_fields") or []) if isinstance(v, str)]
+            if any(duplicates._slug(v) == slug for v in vals):
+                same.append(it)
+        return min(same, key=lambda p: p["id"]) if same else None
+
+    def person_deals(self, pid: int, pipe_id: int) -> list[dict]:
+        return [_slim(d) for d in self.iter_paged(f"/persons/{pid}/deals", status="all_not_deleted")
+                if d.get("pipeline_id") == pipe_id]
+
     # --- writes (blocked unless live) ---
+    def write_call(self, method: str, path: str, payload: dict) -> dict:
+        return self._write(method, path, payload)
+
     def create_person(self, payload: dict) -> dict:
         return self._write("POST", "/persons", payload)["data"]
 
@@ -245,7 +266,19 @@ def _is_recent(deal: dict) -> bool:
     return days <= 0 or (deal.get("ts") or 0) >= time.time() - days * 86400
 
 
-def _deal_index(c: "Client", pipe_id, fresh: bool = False) -> dict[str, dict]:
+def _slim(d: dict) -> dict:
+    """The few things the sync reads of a deal (the full record has hundreds of custom fields)."""
+    p = d.get("person_id")
+    u = d.get("user_id")
+    return {"id": d.get("id"), "title": d.get("title"), "status": d.get("status"),
+            "person_id": {"value": p.get("value") if isinstance(p, dict) else p},
+            "owner_id": u.get("id") if isinstance(u, dict) else u,
+            "owner_name": u.get("name") if isinstance(u, dict) else "",
+            "added": _when(d.get("add_time")),
+            "ts": _when(d.get("update_time")) or _when(d.get("add_time"))}
+
+
+def _deal_index(c: "Client", pipe_id, fresh: bool = False) -> dict[str, list[dict]]:
     """Every deal in the pipeline by its person's email / phone, keeping only what
     the sync reads (id, title, person id). The full deal records (hundreds of
     custom fields each) were what ran the server out of memory."""
@@ -257,14 +290,12 @@ def _deal_index(c: "Client", pipe_id, fresh: bool = False) -> dict[str, dict]:
             if d.get("pipeline_id") != pipe_id or not isinstance(d.get("person_id"), dict):
                 continue
             p = d["person_id"]
-            slim = {"id": d.get("id"), "title": d.get("title"), "person_id": {"value": p.get("value")},
-                    "ts": _when(d.get("update_time")) or _when(d.get("add_time"))}
-            for e in p.get("email") or []:
-                if e.get("value"):
-                    idx.setdefault(e["value"].lower(), slim)
-            for ph in p.get("phone") or []:
-                if len(_digits(ph.get("value"))) >= 7:
-                    idx.setdefault("phone:" + _digits(ph["value"])[-9:], slim)
+            slim = _slim(d)
+            keys = [e["value"].lower() for e in p.get("email") or [] if e.get("value")]
+            keys += ["phone:" + _digits(ph["value"])[-9:] for ph in p.get("phone") or []
+                     if len(_digits(ph.get("value"))) >= 7]
+            for k in keys:
+                idx.setdefault(k, []).append(slim)
         _deals_cache.update({"at": 0.0 if fresh else time.time(), "pipe": pipe_id, "idx": idx})
         return idx
 
@@ -292,7 +323,8 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
     # that already have a deal (Pabbly's) get linked instead of duplicated.
     by_contact = _deal_index(c, pipe_id, fresh=live)
 
-    plan, counts = [], {"create": 0, "link": 0, "update": 0, "unchanged": 0, "skipped": 0, "error": 0}
+    hist = _history()
+    plan, counts = [], {"create": 0, "link": 0, "update": 0, "duplicate": 0, "unchanged": 0, "skipped": 0, "error": 0}
     wanted = {int(o["row"]): o.get("key", "") for o in only or []}
     rows = _after_cutoff(_rows())
     if only is not None:
@@ -319,7 +351,7 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
             counts["skipped"] += 1
             continue
         try:
-            _sync_row(c, r, entry, links, by_contact, fields, pipe_id, stage_id)
+            _sync_row(c, r, entry, links, by_contact, fields, pipe_id, stage_id, hist)
         except (PipedriveError, httpx.HTTPError) as e:
             entry["status"] = "error"
             entry["notes"].append(str(e))
@@ -330,15 +362,66 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
                 e["notes"].append(note)
         db.meta_set("pd_links", json.dumps(links))
         db.meta_set("pd_last_sync", str(time.time()))
-        _log([e for e in plan if e["status"] in ("create", "link", "update", "error")])
+        _log([e for e in plan if e["status"] in ("create", "link", "update", "duplicate", "error")])
     return {"live": live, "counts": counts, "plan": plan, "api_calls": c.calls,
             "pipeline": setup["pipeline"]["name"], "stage": setup["stage"]["name"],
             "fields": {v["name"]: v["type"] for v in fields.values()},
             "missing_fields": setup["missing_fields"], "domain": config.PIPEDRIVE_DOMAIN}
 
 
+def _history() -> dict[str, dict]:
+    """What was already written per lead email: {email: {"rows": {sheet rows}, "first": time}}.
+    A new sheet row for the same email is a new form submission (a returning lead)."""
+    out: dict[str, dict] = {}
+    for e in written():
+        if e.get("status") in ("create", "link", "update", "duplicate") and e.get("email") and e.get("row"):
+            h = out.setdefault(e["email"].lower(), {"rows": set(), "first": e.get("at") or 0})
+            h["rows"].add(e["row"])
+            h["first"] = min(h["first"], e.get("at") or h["first"])
+    return out
+
+
+def _is_returning(link: dict, r: dict, hist: dict, day) -> bool:
+    """A sheet row we have no record of, for a lead we already made / linked a deal for,
+    and dated no earlier than that write: a new submission by the same person."""
+    h = hist.get(r.get("email", "").lower()) or {"rows": set(), "first": 0}
+    rows = set(link.get("rows") or []) | h["rows"]
+    if not rows or r["_row"] in rows:
+        return False
+    if day and h["first"] and day < (dt.datetime.fromtimestamp(h["first"], dt.timezone.utc).date() - dt.timedelta(days=1)):
+        return False                                      # an old row that only moved (sheet re-sorted)
+    return True
+
+
+def _predates(deal: dict, day) -> bool:
+    """The deal was made before this submission, so it is the lead's earlier deal."""
+    if not day or not deal.get("added"):
+        return True
+    return deal["added"] < dt.datetime.combine(day, dt.time.min, dt.timezone.utc).timestamp()
+
+
+def _existing(c: Client, r: dict, by_contact: dict, fields: dict, pipe_id: int) -> tuple[list[dict], str]:
+    """Every deal of this lead in the pipeline: by email, else phone, else LinkedIn profile.
+    A name alone never matches. Read-only."""
+    em = r.get("email", "").lower()
+    digits = _digits(r.get("number", ""))
+    deals = list(by_contact.get(em) or []) if em else []
+    why = "same email"
+    if not deals and len(digits) >= 7:
+        deals, why = list(by_contact.get("phone:" + digits[-9:]) or []), "same phone number"
+    url = r.get("linkedin profile url", "")
+    if not deals and url.lower().startswith("http") and "linkedin profile url" in fields:
+        try:
+            p = c.person_by_linkedin(url, fields["linkedin profile url"]["key"])
+            deals = c.person_deals(p["id"], pipe_id) if p else []
+            why = "same LinkedIn profile"
+        except (PipedriveError, httpx.HTTPError):
+            deals = []
+    return list({d["id"]: d for d in deals}.values()), why
+
+
 def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
-              fields: dict, pipe_id: int, stage_id: int) -> None:
+              fields: dict, pipe_id: int, stage_id: int, hist: dict) -> None:
     key = _row_key(r)
     title = _deal_title(r)
     entry["title"] = title
@@ -353,6 +436,20 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
     want = {"title": title, "owner": owner, "custom": custom}
 
     link = links.get(key)
+    day = _parse_date(r.get("date of lead", ""))
+    deals: list[dict] = []
+    if not link or _is_returning(link, r, hist, day):
+        deals, why = _existing(c, r, by_contact, fields, pipe_id)
+        if deals and any(_predates(d, day) for d in deals):         # a returning lead
+            if duplicates.state(duplicates.sub_id(r["_row"], key)).get("done"):
+                entry["status"] = "unchanged"
+            elif c.write:
+                duplicates.execute(c, r, entry, deals, fields, links, key, want)
+            else:
+                duplicates.preview(c, r, entry, deals, fields, config.PIPEDRIVE_DOMAIN, why)
+            return
+        if link:
+            deals = []                                   # not a returning lead after all: carry on as before
     if link:                                             # synced before: update what changed
         last = link.get("last") or {}
         deal_upd = {k: v for k, v in (("title", title), ("user_id", owner))
@@ -374,13 +471,7 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
         link["last"] = want
         return
 
-    digits = _digits(r.get("number", ""))
-    deal = by_contact.get(r.get("email", "").lower() or "-") or \
-        (by_contact.get("phone:" + digits[-9:]) if len(digits) >= 7 else None)
-    if deal and not _is_recent(deal):                    # an old deal does not stop a new one
-        entry["notes"].append(f"old deal #{deal['id']} “{deal.get('title')}” ignored: not touched in "
-                              f"{config.PIPEDRIVE_LINK_MAX_DAYS} days")
-        deal = None
+    deal = min(deals, key=lambda d: d.get("added") or 0) if deals else None
     if deal:                                             # already has a deal (Pabbly's): link it
         # The deal is left exactly as it is (no rename, no owner change); only
         # LATER changes to the row update it. The person's fields are filled in.
@@ -393,7 +484,7 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
             pid = deal["person_id"]["value"]
             if custom:
                 c.update_person(pid, custom)
-            links[key] = {"deal_id": deal["id"], "person_id": pid, "last": want}
+            links[key] = {"deal_id": deal["id"], "person_id": pid, "last": want, "rows": [r["_row"]]}
         return
 
     person = c.find_person(r.get("email", ""), r.get("number", ""))
@@ -421,7 +512,7 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
                            "stage_id": stage_id, "status": "open", "probability": 1,
                            "visible_to": "1"})
         entry["deal_id"] = d["id"]
-        links[key] = {"deal_id": d["id"], "person_id": pid, "last": want}
+        links[key] = {"deal_id": d["id"], "person_id": pid, "last": want, "rows": [r["_row"]]}
 
 
 # Auto-write (the daily Pipedrive run, when switched on): only rows that would
