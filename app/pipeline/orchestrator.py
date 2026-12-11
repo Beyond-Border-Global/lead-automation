@@ -12,7 +12,7 @@ import time
 import unicodedata
 
 from .. import config, db, dedupe, gtm
-from . import distribution, llm, screening
+from . import distribution, llm
 from .classify import classify
 from .decision import best_profile, decide
 from .fetch import acquire_content
@@ -46,34 +46,22 @@ def is_linkedin(url: str) -> bool:
 
 
 def _screen_lead(lead_id: int, chosen: dict, track: bool = True, raw: dict | None = None) -> dict | None:
-    """Scrape the chosen LinkedIn profile and run it through the screening console.
-    Returns a flat screening summary (or a note dict) and enriches `chosen.person`.
-    Returns None if there's no LinkedIn URL to screen. With track=False the
-    lead's status/stage are left alone (used for re-screens of finished leads).
+    """Scrape the chosen LinkedIn profile and enrich `chosen.person` from it (name, role,
+    company, location). Nothing is judged: always returns None (the old fit-screening
+    service is gone). Returns None at once if there's no LinkedIn URL. With track=False the
+    lead's status/stage are left alone (used for re-checks of finished leads).
     `raw`: the profile, if it was already scraped."""
     url = _canon((chosen or {}).get("url", ""))
     if not is_linkedin(url):
         return None
-    if config.QUALIFY_LEADS and not config.screening_ready():
-        return {"note": "screening not configured"}
     if track:
         _set_stage(lead_id, "scraping profile")
     raw = raw or fetch_linkedin_raw(url)
     if not raw:
-        if not config.QUALIFY_LEADS:
-            return None
-        return {"note": "LinkedIn profile could not be scraped (empty); not screened."}
+        return None
     profile = to_pdf_view(raw)
     chosen["person"] = _person_from_profile(profile)  # enrich sheet fields from real data
-    if not config.QUALIFY_LEADS:
-        return None             # no qualification: the profile fills the sheet, nothing is screened
-    if track:
-        _set_stage(lead_id, "screening")
-    try:
-        result = screening.screen_profile(profile)
-    except screening.ScreeningError as e:
-        return {"error": f"screening failed: {e}"}
-    return screening.summarize(result)
+    return None                 # nothing is screened: the profile just fills the sheet
 
 
 def _name_tokens(s: str) -> set[str]:
@@ -446,9 +434,8 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
                              "confidently verified — please check. "
                              + (prov.get("reasoning") or ""))
 
-        # Step 9 — screen the chosen profile through the RAG console. Only
-        # LinkedIn profiles can be screened (_screen_lead skips anything else),
-        # and leads who said they have no LinkedIn are never screened.
+        # Step 9 — read the chosen LinkedIn profile to fill the sheet fields (name, role,
+        # company, location). Leads who said they have no LinkedIn are skipped.
         screen_summary = (_screen_lead(lead_id, chosen)
                           if chosen and not lead.get("li_optout") else None)
         if chosen:

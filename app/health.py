@@ -41,10 +41,7 @@ SERVICES = {
                   "topup": "https://app.pipedrive.com"},
     "sheets": {"name": "Google Sheets", "role": "Source and Pipedrive sheets", "unit": None,
                "topup": "https://console.cloud.google.com"},
-    "screening": {"name": "Screening", "role": "Fit evaluator (ForRAG)", "unit": None, "topup": ""},
 }
-if not config.QUALIFY_LEADS:
-    SERVICES.pop("screening", None)       # no qualification: the fit evaluator isn't used, so it isn't monitored
 ALERT_REPEAT_HOURS = 2
 _lock = threading.Lock()
 
@@ -222,17 +219,8 @@ def _sheets() -> dict:
     return {"api_ok": True, "plan": "Google service account (free)"}
 
 
-def _screening() -> dict:
-    if not config.screening_ready():
-        return {"configured": False}
-    r = _get(config.SCREENING_URL)          # a GET on the POST-only endpoint: 405 = it answers
-    if r.status_code >= 500:
-        return {"api_ok": False, "detail": _err(r)}
-    return {"api_ok": True, "plan": "Our own server"}
-
-
 _CHECKS = {"render": lambda: server_status.check(), "openrouter": _openrouter, "tavily": _tavily, "apify": _apify, "firecrawl": _firecrawl,
-           "pipedrive": _pipedrive, "sheets": _sheets, "screening": _screening}
+           "pipedrive": _pipedrive, "sheets": _sheets}
 
 
 def _state(res: dict, cap: float | None) -> str:
@@ -269,8 +257,6 @@ def dashboard_url(name: str) -> str:
         return f"https://dashboard.render.com/web/{sid}" if sid else "https://dashboard.render.com"
     if name == "sheets" and config.GOOGLE_SOURCE_SHEET_ID:
         return f"https://docs.google.com/spreadsheets/d/{config.GOOGLE_SOURCE_SHEET_ID}/edit"
-    if name == "screening":
-        return ""
     return _DASHBOARDS.get(name, SERVICES[name].get("topup", ""))
 
 

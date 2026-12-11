@@ -26,8 +26,8 @@ Repo: `github.com/Beyond-Border-Global/lead-automation` · hosted on Render (com
 3. **Score** — the LLM scores the best profile match:
    `≥ ACCEPT_THRESHOLD` (0.75) accepted · `≥ REVIEW_THRESHOLD` (0.45) review ·
    not finding a profile is never a reason to reject.
-4. **Screen** — the ForRAG screening service judges fit from the LinkedIn
-   profile: NURTURE, REVIEW or NO-GO.
+4. **Read the profile** — the chosen LinkedIn profile is read to fill the sheet
+   (name, role, company, location). No fit screening: the old RAG service was removed.
 5. **Review agent** — an LLM suggests accept / reject for leads in review,
    following [`app/review_rules.md`](app/review_rules.md) (edit it to change
    the rules; it's re-read every cycle). Only spam, scams, test entries and
@@ -122,7 +122,6 @@ in production. [`.env.example`](.env.example) lists them with comments. The main
 | LLM (OpenRouter) | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` (matching), `OPENROUTER_MODEL_FAST` (simple jobs) |
 | Search & fetch | `TAVILY_API_KEY`, `FIRECRAWL_API_KEY` |
 | LinkedIn (Apify) | `APIFY_API_TOKEN`, `APIFY_LINKEDIN_ACTOR`, `APIFY_LINKEDIN_SEARCH_ACTOR`, `APIFY_LINKEDIN_SEARCH_MODE` |
-| Fit screening | `SCREENING_URL`, `SCREENING_API_KEY`, `SCREENING_ENABLED` |
 | Google Sheets | `GOOGLE_SERVICE_ACCOUNT_JSON`, `GOOGLE_SOURCE_SHEET_ID`/`_TAB`, `GOOGLE_DEST_SHEET_ID`/`_TAB`, `GTM_SHEET_ID`, `GTM_TAB` |
 | Pipedrive | `PIPEDRIVE_API_TOKEN`, `PIPEDRIVE_DOMAIN` (`bbg`), `PIPEDRIVE_PIPELINE`, `PIPEDRIVE_STAGE`, `PIPEDRIVE_WRITE` |
 | Write hold | `HOLD_GTM_PIPEDRIVE` — false by default; `true` stops every write to Pipedrive and the GTM sheet |
