@@ -340,7 +340,9 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
         day = _parse_date(r.get("date of lead", ""))
         entry = {"row": r["_row"], "key": _row_key(r), "name": r.get("name", ""), "email": r.get("email", ""),
                  "title": "", "owner": r.get("owner name", ""), "source": r.get("source", ""),
-                 "linkedin": r.get("linkedin profile url", ""),
+                 "linkedin": r.get("linkedin profile url", ""), "number": r.get("number", ""),
+                 "visa": r.get("visa intrested in", ""), "company": r.get("company", ""),
+                 "designation": r.get("designation", ""),
                  "day": day.isoformat() if day else "", "actions": [], "notes": []}
         plan.append(entry)
         miss = [m for m, ok in (("name", r.get("name")), ("email/number", r.get("email") or r.get("number")),

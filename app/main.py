@@ -1533,6 +1533,102 @@ def pipedrive_sync(body: dict | None = None) -> JSONResponse:
     return JSONResponse(_pd_job)
 
 
+# What the Pipedrive page lets you change by hand: page field -> the column of the Pipedrive sheet.
+_EDIT_COLS = {"name": "name", "email": "email", "number": "number", "linkedin": "linkedin profile url",
+              "visa": "visa intrested in", "company": "company", "designation": "designation"}
+
+
+@app.post("/api/pipedrive/edit-row")
+def pipedrive_edit_row(body: dict) -> JSONResponse:
+    """Correct one lead on the Pipedrive page before it is written ({"row", "key", "changes": {name, email,
+    number, linkedin, visa, company, designation}}). Changes the lead's row in the Pipedrive sheet and the
+    lead itself, so the agent doesn't change it back. Nothing is sent to Pipedrive."""
+    if _pd_lock.locked():
+        raise HTTPException(409, "A write to Pipedrive is running: try again when it has finished.")
+    try:
+        row = int(body.get("row"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "No row given")
+    ch = body.get("changes") or {}
+    new = {k: str(ch[k] or "").strip() for k in _EDIT_COLS if k in ch}
+    if not new:
+        raise HTTPException(400, "Nothing to change")
+    if new.get("email") and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", new["email"]):
+        raise HTTPException(400, "That is not a valid email address")
+    if "name" in new and not new["name"]:
+        raise HTTPException(400, "The name can't be empty")
+    if new.get("number") and len(re.sub(r"\D", "", new["number"])) < 7:
+        raise HTTPException(400, "That phone number is too short")
+    if new.get("linkedin"):
+        new["linkedin"] = _normalize_linkedin(new["linkedin"])
+        if not new["linkedin"]:
+            raise HTTPException(400, "That is not a LinkedIn profile link (https://www.linkedin.com/in/…)")
+    if new.get("visa"):
+        new["visa"] = normalize_visa(new["visa"])
+    try:
+        ws, values = sheets.open_dest()
+        if row < 2 or row > len(values):
+            raise HTTPException(404, "That row is no longer in the sheet. Refresh the page.")
+        cols: dict[str, int] = {}
+        for i, h in enumerate(values[0]):
+            cols.setdefault(_hkey(h), i)
+        line = values[row - 1] + [""] * len(values[0])
+        cur = {k: line[i].strip() for k, i in cols.items()}
+        if pipedrive._row_key({"email": cur.get("email", ""), "number": cur.get("number", "")}) != body.get("key"):
+            raise HTTPException(409, "The sheet changed since the preview. Refresh the page.")
+        cells, wrote = [], {}
+        for k, v in new.items():
+            col = _EDIT_COLS[k]
+            if col not in cols:
+                raise HTTPException(400, f"The Pipedrive sheet has no '{col}' column")
+            if v != cur.get(col, ""):
+                cells.append((row, cols[col] + 1, v))
+                wrote[col] = v
+        if not cells:
+            return JSONResponse({"ok": True, "changed": []})
+        if not (wrote.get("email", cur.get("email")) or wrote.get("number", cur.get("number"))):
+            raise HTTPException(400, "A lead needs an email or a phone number")
+        sheets.write_cells(ws, cells)
+    except sheets.SheetsError as e:
+        raise HTTPException(502, str(e))
+    # The lead itself, so the agent's own sync keeps what you typed (best effort: the sheet is already fixed).
+    try:
+        old_em, old_ph = cur.get("email", "").lower(), re.sub(r"\D", "", cur.get("number", ""))[-9:]
+        lead = next((l for l in sorted(db.list_leads(), key=lambda x: -(x.get("id") or 0))
+                     if (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID
+                     and ((old_em and (l.get("email") or "").strip().lower() == old_em)
+                          or (not old_em and old_ph and re.sub(r"\D", "", l.get("phone") or "")[-9:] == old_ph))), None)
+        if lead:
+            f: dict = {}
+            for src, dst in (("name", "name"), ("email", "email"), ("number", "phone"), ("visa", "visa")):
+                if src in new:
+                    f[dst] = new[src]
+            ex = dict(lead.get("extracted") or {})
+            chosen = dict(lead.get("chosen") or {})
+            person = dict(chosen.get("person") or {})
+            for src, ekey, pkey in (("name", "name", "name"), ("company", "company", "company"),
+                                    ("designation", "role_guess", "role")):
+                if src in new:
+                    ex[ekey] = new[src]
+                    person[pkey] = new[src]
+            if "linkedin" in new:
+                chosen = ({"url": new["linkedin"], "source_type": "linkedin (provided)", "provided": True,
+                           "reasoning": "Added by hand on the Pipedrive page.", "person": person}
+                          if new["linkedin"] else {})
+                f["li_optout"] = 0
+            elif chosen:
+                chosen["person"] = person
+            f.update(extracted=ex, chosen=chosen)
+            snap = dict(lead.get("pushed_row") or {})
+            if snap:
+                snap.update(wrote)
+                f["pushed_row"] = snap
+            db.update_lead(lead["id"], **f)
+    except Exception:  # noqa: BLE001 — the sheet row is fixed; the lead record is a courtesy
+        pass
+    return JSONResponse({"ok": True, "changed": sorted(wrote)})
+
+
 @app.post("/api/pipedrive/linkedin-writeback")
 def pipedrive_linkedin_writeback(body: dict | None = None) -> JSONResponse:
     """Catch-up for leads already pushed to Pipedrive (in the last `hours`, default 24) whose
