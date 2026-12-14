@@ -167,7 +167,7 @@ def notify_status(sid: str) -> str:
 def preview(c, r: dict, entry: dict, deals: list[dict], fields: dict, domain: str, reason: str) -> None:
     """Fill the plan entry of a returning lead. Only GET calls."""
     orig, extras, review = pick_original(deals)
-    sid = sub_id(r["_row"], entry["key"])
+    sid = sub_id(r.get("_sub") or r["_row"], entry["key"])
     st = state(sid)
     entry["status"] = "duplicate"
     entry["deal_id"] = orig["id"]
@@ -245,7 +245,7 @@ def _owner(deal: dict):
 def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dict, key: str, want: dict) -> None:
     """Run the returning-lead steps for one submission (c.write must be on). Sets entry["status"]
     to "duplicate" (done) or "error" and lists only what was CONFIRMED in entry["actions"]."""
-    sid = sub_id(r["_row"], key)
+    sid = sub_id(r.get("_sub") or r["_row"], key)
     st = state(sid)
     entry["actions"] = []
     if st.get("done"):
