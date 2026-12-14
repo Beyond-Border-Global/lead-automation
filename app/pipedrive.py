@@ -211,7 +211,39 @@ def _rows() -> list[dict]:
     return out
 
 
-def _after_cutoff(rows: list[dict]) -> list[dict]:
+def _lead_keys(l: dict) -> list[str]:
+    keys = [l["email"].strip().lower()] if l.get("email") else []
+    if len(_digits(l.get("phone", ""))) >= 7:
+        keys.append("phone:" + _digits(l["phone"])[-9:])
+    return keys
+
+
+def _returning_submissions() -> dict[str, dict]:
+    """Forms sent again by someone the app already has. It merges them into that person's first lead,
+    so they never get a sheet row of their own. {first lead's email / phone: the newest such form}."""
+    leads = db.list_leads()
+    by_id = {l["id"]: l for l in leads}
+    out: dict[str, dict] = {}
+    for l in sorted(leads, key=lambda x: x.get("id") or 0):
+        if l.get("status") != "duplicate" or (l.get("id") or 0) <= config.PIPEDRIVE_AFTER_LEAD_ID:
+            continue
+        first = by_id.get(l.get("merged_into"))
+        for _ in range(5):                               # follow a chain of merges
+            if not first or first.get("merged_into") not in by_id:
+                break
+            first = by_id[first["merged_into"]]
+        if first:
+            for k in _lead_keys(first):
+                out[k] = l
+    return out
+
+
+def _submitted_on(lead: dict):
+    return _parse_date(lead.get("lead_date", "")) or (
+        dt.datetime.fromtimestamp(lead["created_at"], dt.timezone.utc).date() if lead.get("created_at") else None)
+
+
+def _after_cutoff(rows: list[dict], returning: dict | None = None) -> list[dict]:
     """Only the sheet rows of leads the app got after the ones handled by hand
     (lead id above PIPEDRIVE_AFTER_LEAD_ID). Everything earlier already has its
     deal. A row that matches no such lead (by email or phone) is left out."""
@@ -226,7 +258,8 @@ def _after_cutoff(rows: list[dict]) -> list[dict]:
             if len(_digits(l.get("phone", ""))) >= 7:
                 phones.add(_digits(l["phone"])[-9:])
     return [r for r in rows if r.get("email", "").lower() in emails
-            or (len(_digits(r.get("number", ""))) >= 7 and _digits(r["number"])[-9:] in phones)]
+            or (len(_digits(r.get("number", ""))) >= 7 and _digits(r["number"])[-9:] in phones)
+            or any(k in (returning or {}) for k in _lead_keys({"email": r.get("email"), "phone": r.get("number", "")}))]
 
 
 def _row_key(r: dict) -> str:
@@ -326,7 +359,8 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
     hist = _history()
     plan, counts = [], {"create": 0, "link": 0, "update": 0, "duplicate": 0, "unchanged": 0, "skipped": 0, "error": 0}
     wanted = {int(o["row"]): o.get("key", "") for o in only or []}
-    rows = _after_cutoff(_rows())
+    returning = _returning_submissions()
+    rows = _after_cutoff(_rows(), returning)
     if only is not None:
         stale = [n for n, k in wanted.items()
                  if not any(r["_row"] == n and _row_key(r) == k for r in rows)]
@@ -353,7 +387,7 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
             counts["skipped"] += 1
             continue
         try:
-            _sync_row(c, r, entry, links, by_contact, fields, pipe_id, stage_id, hist)
+            _sync_row(c, r, entry, links, by_contact, fields, pipe_id, stage_id, hist, returning)
         except (PipedriveError, httpx.HTTPError) as e:
             entry["status"] = "error"
             entry["notes"].append(str(e))
@@ -423,7 +457,7 @@ def _existing(c: Client, r: dict, by_contact: dict, fields: dict, pipe_id: int) 
 
 
 def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
-              fields: dict, pipe_id: int, stage_id: int, hist: dict) -> None:
+              fields: dict, pipe_id: int, stage_id: int, hist: dict, returning: dict) -> None:
     key = _row_key(r)
     title = _deal_title(r)
     entry["title"] = title
@@ -436,6 +470,25 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
         elif v is not None:
             custom[spec["key"]] = v
     want = {"title": title, "owner": owner, "custom": custom}
+
+    # A form sent again by this person (merged in the app, so it has no row of its own).
+    sub = next((returning[k] for k in _lead_keys({"email": r.get("email"), "phone": r.get("number", "")})
+                if k in returning), None)
+    if sub and not duplicates.state(duplicates.sub_id(f"lead{sub['id']}", key)).get("done"):
+        sday = _submitted_on(sub)
+        deals, why = _existing(c, r, by_contact, fields, pipe_id)
+        if deals and any(_predates(d, sday) for d in deals):
+            again = dict(r, _sub=f"lead{sub['id']}", message=sub.get("message") or "",
+                         email=sub.get("email") or r.get("email", ""), number=sub.get("phone") or r.get("number", ""))
+            if sub.get("linkedin"):
+                again["linkedin profile url"] = sub["linkedin"]
+            entry["notes"].append("sent another form" + (f" on {sday:%d %b}" if sday else "")
+                                  + (f" ({sub['channel']})" if sub.get("channel") else ""))
+            if c.write:
+                duplicates.execute(c, again, entry, deals, fields, links, key, want)
+            else:
+                duplicates.preview(c, again, entry, deals, fields, config.PIPEDRIVE_DOMAIN, why)
+            return
 
     link = links.get(key)
     day = _parse_date(r.get("date of lead", ""))
