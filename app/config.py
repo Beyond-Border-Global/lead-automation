@@ -133,6 +133,11 @@ AE_EMAILS = {k.strip().lower(): v.strip() for k, _, v in
                  "AE_EMAILS", "Rocio:rhernandez@beyondborder.co.uk,Juline:juline@beyondborder.co.uk,"
                               "Vansh:vansh@beyondborder.co.uk,Agustina:agustina@beyondborder.co.uk").split(",")) if k and v}
 
+# Each AE's Google Chat user ID, so an alert really tags them: "Vansh:1234567890,Rocio:…".
+# Without one the alert names the AE in plain text.
+AE_CHAT_IDS = {k.strip().lower(): v.strip() for k, _, v in
+               (e.partition(":") for e in _get("AE_CHAT_IDS", "").split(",")) if k and v.strip().isdigit()}
+
 # Weekly GTM report: this week's and last week's channel and AE SQL cells are
 # recounted from the source sheet (see gtm.py) and overwritten.
 # Blank GTM_SHEET_ID disables it. Rows are found by their label in column B.
