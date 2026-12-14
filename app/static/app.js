@@ -946,7 +946,7 @@ function renderServices() {
   if ($("#svcChecked")) $("#svcChecked").textContent = `Last checked ${svcAgo(_svc.at)}`;
   const ch = _svc.channels || {};
   setHTML($("#svcChannels"), ch.google_chat ? 'Alerts go to: <span class="svc-ok">Google Chat ✓</span>'
-    : 'Alerts go to: <span class="svc-no">Google Chat not set up — nobody is told yet. Add GCHAT_WEBHOOK_URL on Render.</span>');
+    : 'Alerts go to: <span class="svc-no">Google Chat off — nobody is told. Set SYSTEM_ALERTS_WEBHOOK_URL and MUTE_ALERTS=false on Render.</span>');
   const order = { down: 0, low: 1, ok: 2, off: 3 };
   const rows = [...list].sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9));
   setHTML($("#svcGrid"), `<div class="svc-head"><span>Service</span><span>Status</span><span>API check</span><span>Credits</span><span>Plan</span><span>Alert cap</span><span></span></div>` + rows.map((s) => {

@@ -244,7 +244,8 @@ RENDER_MEMORY_MB = _get_int("RENDER_MEMORY_MB", 512)            # the instance's
 RENDER_MEMORY_ALERT_PCT = _get_float("RENDER_MEMORY_ALERT_PCT", 90)   # amber from here
 RENDER_MEMORY_RED_PCT = _get_float("RENDER_MEMORY_RED_PCT", 95)       # red from here
 RENDER_API_KEY = _get("RENDER_API_KEY")                          # optional: latest deploy status
-GCHAT_WEBHOOK_URL = _get("GCHAT_WEBHOOK_URL")
+GCHAT_WEBHOOK_URL = _get("GCHAT_WEBHOOK_URL")                  # the AEs' space: returning-lead alerts only
+SYSTEM_ALERTS_WEBHOOK_URL = _get("SYSTEM_ALERTS_WEBHOOK_URL")  # the team's space: service alerts
 # Mute: while true, nothing is posted to Google Chat (checks still run and are
 # logged on the Services page; a problem still there is posted once unmuted).
 MUTE_ALERTS = _get("MUTE_ALERTS", "true").lower() not in ("0", "false", "no", "off")
