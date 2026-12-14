@@ -36,7 +36,8 @@ def ae_for(owner_id) -> dict | None:
     for key, (uid, _full) in config.AE_DIRECTORY.items():
         if str(uid) == str(owner_id):
             email = config.AE_EMAILS.get(key)
-            return {"key": key, "name": key.title(), "full": _full, "email": email} if email else None
+            return {"key": key, "name": key.title(), "full": _full, "email": email,
+                    "chat_id": config.AE_CHAT_IDS.get(key, "")} if email else None
     return None
 
 
@@ -236,7 +237,7 @@ def preview(c, r: dict, entry: dict, deals: list[dict], fields: dict, domain: st
         "deal": {"id": orig["id"], "title": orig.get("title"), "status": status, "owner": orig.get("owner_name"),
                  "url": f"https://{domain}.pipedrive.com/deal/{orig['id']}" if domain else ""},
         "merge": [{"id": d["id"], "title": d.get("title")} for d in extras],
-        "notify": {"to": (f"{ae['name']} <{ae['email']}> (alert in the Agentalerts chat space)" if ae and not quiet else ""),
+        "notify": {"to": (f"{ae['name']} <{ae['email']}> (alert in the Returning Leads chat space)" if ae and not quiet else ""),
                    "status": "Not needed" if quiet else notify_status(sid)},
         "quiet": quiet,
         "reassign": {"from": left, "to": ae["full"]} if left and ae else None,
@@ -260,9 +261,10 @@ class DupError(RuntimeError):
 
 
 def _message(ae: dict, name: str, url: str, left: str = "") -> str:
+    tag = f"<users/{ae['chat_id']}>" if ae.get("chat_id") else f"@{ae['name']} ({ae['email']})"
     if left:
         return (f"*Returning Lead, reassigned to you – {name}*\n"
-                f"@{ae['name']} ({ae['email']})\n\n"
+                f"{tag}\n\n"
                 f"Hi {ae['name']},\n"
                 f"{name} has submitted another form with Beyond Border and expressed renewed interest.\n"
                 f"This was {left}'s deal. {left} is no longer on the team, so the deal is now yours.\n"
@@ -271,7 +273,7 @@ def _message(ae: dict, name: str, url: str, left: str = "") -> str:
                 f"Pipedrive Deal: {url}\n\n"
                 "Thanks")
     return (f"*Returning Lead – {name}*\n"
-            f"@{ae['name']} ({ae['email']})\n\n"
+            f"{tag}\n\n"
             f"Hi {ae['name']},\n"
             f"One of your existing leads, {name}, has submitted another form with Beyond Border and expressed renewed interest.\n"
             "Please reach out to the lead at your earliest convenience. Any newly submitted information will be added "
