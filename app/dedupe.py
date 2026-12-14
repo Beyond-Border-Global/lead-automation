@@ -20,7 +20,7 @@ import re
 import threading
 import unicodedata
 
-from . import db
+from . import config, db
 from .pipeline.linkedin import canonical_linkedin
 
 _lock = threading.Lock()
@@ -168,7 +168,12 @@ def check_new(lead_id: int) -> str:
         return ""
     kind, other, reason = find_match(lead)
     if kind == "certain":
-        merge(other["id"], lead_id, reason)
+        # An older entry from before the handover that never went to Pipedrive is hidden
+        # from Review and gets no deal: fold it into the new one, not the other way round.
+        if other["id"] <= config.PIPEDRIVE_AFTER_LEAD_ID < lead_id and not other.get("pushed"):
+            merge(lead_id, other["id"], reason)
+        else:
+            merge(other["id"], lead_id, reason)
     elif kind == "possible":
         db.update_lead(lead_id, dup_of=other["id"], dup_reason=reason)
     return kind

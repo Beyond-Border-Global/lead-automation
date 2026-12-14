@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import health, notify, server_status, config, db, dedupe, gtm, pipedrive, queue_review, review_agent, sheets, side_tabs, source_status, source_writeback
+from . import health, notify, server_status, config, db, dedupe, gtm, pipedrive, queue_review, review_agent, sheets, returning, side_tabs, source_status, source_writeback
 from .pipeline import distribution, llm, orchestrator
 from .pipeline.linkedin import canonical_linkedin
 from .pipeline.urls import canonical_url
@@ -997,8 +997,13 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
             if stop_email in " ".join(cells).lower().split():
                 skip_upto = i
 
+    # Below the tab's start row, "seen" doesn't skip a row: see returning.py.
+    start = returning.start_index(data_rows, lambda r: next(
+        (r[i].strip() for i in _indices(mapping, "email") if 0 <= i < len(r) and r[i].strip()), "")) \
+        if dedup else None
+    known = returning.current_leads() if start is not None else []
     # Pick the rows to insert first, so the link repair runs only on those.
-    picked = []
+    picked, taken = [], set()
     for idx, row in enumerate(data_rows):
         def val(key: str, _row=row) -> str:
             cells = [_row[i].strip() for i in _indices(mapping, key) if 0 <= i < len(_row)]
@@ -1010,9 +1015,13 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
         # on ANOTHER channel comes in and is merged/flagged by dedupe. Plain keys
         # (the baselined backlog, older ingests) still count as seen.
         chan_key = f"{(channel or '').lower()}|{key}"
-        if dedup and (chan_key in seen or key in seen or legacy in seen):
+        if start is not None and idx > start:
+            if chan_key in taken or returning.already_in(known, val("email"), val("phone"), channel, val("date")):
+                continue
+        elif dedup and (chan_key in seen or key in seen or legacy in seen):
             continue
         seen.add(chan_key)
+        taken.add(chan_key)
         if idx <= skip_upto:
             too_old.append(chan_key)        # before the distribution start: seen, never processed
             continue
