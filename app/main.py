@@ -1942,18 +1942,26 @@ def _side_tabs_loop() -> None:
 
 
 def _qualified_loop() -> None:
-    """Every 15 minutes: leads whose AE moved the deal to "First Outreach" or
+    """Every minute: leads whose AE moved the deal to "First Outreach" or
     further get "In Progress" in the lead sheet (see source_status.py)."""
-    wait = 60
+    wait = 20
     while not _scheduler_stop.wait(wait):
-        wait = 15 * 60
+        wait = 60
         try:
             with _sync_lock:
                 res = source_status.mark_qualified()
             if res["marked"]:
                 print(f"[qualified] marked {res['marked']} In Progress")
         except Exception as e:  # noqa: BLE001 — keep the loop alive; try again next time
+            source_status.note_error(e)
             print(f"[qualified] {e}")
+
+
+@app.get("/api/source-status/history")
+def source_status_history() -> JSONResponse:
+    """Everything marked "In Progress", newest first."""
+    return JSONResponse({"items": source_status.history(), "domain": config.PIPEDRIVE_DOMAIN,
+                         **source_status.status()})
 
 
 @app.get("/api/source-status/preview")
