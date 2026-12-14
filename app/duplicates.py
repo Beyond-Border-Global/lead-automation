@@ -361,7 +361,7 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
         if quiet:
             step(quiet)
         elif not st.get("notified"):
-            res = notify.send(_message(ae, name, url, left, days), force=True)
+            res = notify.send(_message(ae, name, url, left, days), force=True, lead=True)
             ok = res.get("google_chat") == "sent"
             if not ok:
                 st["notify_error"] = str(next(iter(res.values())))[:200]
