@@ -71,6 +71,8 @@ def _startup() -> None:
     _start_scheduler()
     if config.GOOGLE_DEST_SHEET_ID and config.GOOGLE_SERVICE_ACCOUNT_JSON:
         threading.Thread(target=_side_tabs_loop, daemon=True).start()
+    if config.GOOGLE_SOURCE_SHEET_ID and config.PIPEDRIVE_API_TOKEN:
+        threading.Thread(target=_qualified_loop, daemon=True).start()
     server_status.record_start()
     if db.meta_get("svc_alerted_reset_v1") != "1":
         # Alerts noted before any channel existed never reached anyone: send them now.
@@ -451,14 +453,13 @@ _last_recount = 0.0
 
 
 def _locked_sync(add_new: bool = True) -> dict:
-    """Push to the destination (Pipedrive) sheet, mark the distributed leads
-    "In Progress" in the source sheet (see source_status.py), then recount this
-    week and last week in the GTM report (see gtm.py)."""
+    """Push to the destination (Pipedrive) sheet, then recount this week and
+    last week in the GTM report (see gtm.py)."""
     global _last_recount
     with _sync_lock:
         out = _sync_dest(add_new)
-        # The lead (source) sheet is never written to: no "In Progress", no "Distributed to",
-        # no cleaned values. The team keeps those columns by hand.
+        # No lead (source) sheet writes here; "In Progress" is marked by _qualified_loop once
+        # an AE has qualified the deal.
         # Review / Rejected tabs: every lead is in the sheet, not only on the dashboard.
         try:
             tabs = _sync_side_tabs()
@@ -1938,6 +1939,27 @@ def _side_tabs_loop() -> None:
                 _sync_soon()
         except Exception as e:  # noqa: BLE001 — keep the loop alive; try again next time
             print(f"[side tabs] {e}")
+
+
+def _qualified_loop() -> None:
+    """Every 15 minutes: leads whose AE moved the deal to "First Outreach" or
+    further get "In Progress" in the lead sheet (see source_status.py)."""
+    wait = 60
+    while not _scheduler_stop.wait(wait):
+        wait = 15 * 60
+        try:
+            with _sync_lock:
+                res = source_status.mark_qualified()
+            if res["marked"]:
+                print(f"[qualified] marked {res['marked']} In Progress")
+        except Exception as e:  # noqa: BLE001 — keep the loop alive; try again next time
+            print(f"[qualified] {e}")
+
+
+@app.get("/api/source-status/preview")
+def source_status_preview() -> JSONResponse:
+    """What the next run would mark "In Progress". Writes nothing."""
+    return JSONResponse(source_status.mark_qualified(live=False))
 
 
 def _sheet_links() -> list[dict]:
