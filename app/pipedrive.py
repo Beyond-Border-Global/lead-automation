@@ -238,6 +238,16 @@ def _returning_submissions() -> dict[str, dict]:
     return out
 
 
+def _form_dates(*contacts: dict) -> list:
+    """The day of every form the app has from this person (their first lead and the repeats)."""
+    keys = {k for c in contacts for k in _lead_keys(c)}
+    leads = db.list_leads()
+    mine = {l["id"] for l in leads if keys & set(_lead_keys(l))}
+    mine |= {l.get("merged_into") for l in leads if l["id"] in mine and l.get("merged_into")}
+    return [d for d in (_submitted_on(l) for l in leads
+                        if l["id"] in mine or l.get("merged_into") in mine) if d]
+
+
 def _submitted_on(lead: dict):
     return _parse_date(lead.get("lead_date", "")) or (
         dt.datetime.fromtimestamp(lead["created_at"], dt.timezone.utc).date() if lead.get("created_at") else None)
@@ -480,6 +490,8 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
         if deals and any(_predates(d, sday) for d in deals):
             again = dict(r, _sub=f"lead{sub['id']}", message=sub.get("message") or "",
                          email=sub.get("email") or r.get("email", ""), number=sub.get("phone") or r.get("number", ""))
+            again["_day"] = sday
+            again["_dates"] = _form_dates({"email": r.get("email"), "phone": r.get("number", "")}, sub)
             if sub.get("linkedin"):
                 again["linkedin profile url"] = sub["linkedin"]
             entry["notes"].append("sent another form" + (f" on {sday:%d %b}" if sday else "")
@@ -496,6 +508,7 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
     if not link or _is_returning(link, r, hist, day):
         deals, why = _existing(c, r, by_contact, fields, pipe_id)
         if deals and any(_predates(d, day) for d in deals):         # a returning lead
+            r = dict(r, _day=day, _dates=_form_dates({"email": r.get("email"), "phone": r.get("number", "")}))
             if duplicates.state(duplicates.sub_id(r["_row"], key)).get("done"):
                 entry["status"] = "unchanged"
             elif c.write:
