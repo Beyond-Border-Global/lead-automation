@@ -104,7 +104,7 @@ def set_on_leave(name: str, leave: bool) -> list[str]:
 _turns_lock = threading.Lock()
 
 
-def _take_turn(allowed: list[str]) -> str:
+def _take_turn(allowed: list[str], record: bool = True) -> str:
     """The AE in `allowed` with the fewest turns this cycle (ties: the next one
     in rotation order after the last pick); records the turn. Turns are kept
     relative to the AEs on duty: the lowest is 0, and an AE coming back from
@@ -124,7 +124,7 @@ def _take_turn(allowed: list[str]) -> str:
         ranked = order[start:] + order[:start]
         pick = min((n for n in ranked if n in allowed),
                    key=lambda n: turns.get(n, floor), default="")
-        if pick:
+        if pick and record:
             turns[pick] = turns.get(pick, floor) + 1
             low = min(turns.values())
             db.meta_set("ae_turns", json.dumps({"turns": {n: t - low for n, t in turns.items()},
@@ -197,14 +197,16 @@ def assign_owner(lead: dict) -> str:
     the normal rotation), pilots to the pilot AE if on duty (else the normal
     rotation). '' when nobody is on duty — the lead then waits without an AE.
     A re-engagement (already has a deal) goes to that deal's AE, no turn used."""
-    prior = existing_owner(lead)
-    if prior:
-        return prior
+    return existing_owner(lead) or rotate(lead)
+
+
+def rotate(lead: dict, record: bool = True) -> str:
+    """Whose turn it is for this lead. record=False only looks: no turn is used."""
     off = on_leave()
     working = lambda names: [n for n in names if n and n.lower() not in off]
     latam = working(config.AE_LATAM)
     if is_latam(lead) and latam:
-        return _take_turn(latam)
+        return _take_turn(latam, record)
     if is_pilot(lead) and config.AE_PILOT and config.AE_PILOT.lower() not in off:
-        return _take_turn([config.AE_PILOT])
-    return _take_turn(working(config.AE_ROUND_ROBIN))
+        return _take_turn([config.AE_PILOT], record)
+    return _take_turn(working(config.AE_ROUND_ROBIN), record)

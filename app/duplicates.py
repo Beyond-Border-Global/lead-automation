@@ -7,12 +7,17 @@ alert is never sent twice for the same submission):
 
   1. re-check the match against Pipedrive, read the original deal and its owner
   2. alert the deal's AE (Google Chat space, @ the AE's name + mailbox)  - stop if it fails
+     (the owner has left the team -> the deal is reassigned to the next AE in the
+     rotation and the alert says whose it was)
+     (a deal sitting in an "Unqualified" stage for under 90 days is left alone: no alert,
+     no reassigning; only steps 4-7. Over 90 days: the AE is alerted, the deal is not reopened)
   3. Lost -> reopen it (Open stays as is; Won stays Won and is flagged)
   4. merge a duplicate deal made meanwhile INTO the original (the original keeps its id/owner)
   5. fill the person's EMPTY fields with the new answers (conflicts only go in the note)
   6. add the "Returning Lead" note to the original deal
   7. check the owner is unchanged (put it back if not) and report
-The deal owner is never changed and the lead is never given to another AE.
+With several deals, the one owned by a current AE is the original and the other open
+ones are merged into it. A current AE's deal is never given to another AE.
 """
 from __future__ import annotations
 
@@ -22,8 +27,7 @@ import json
 import time
 
 from . import config, db, notify
-
-_RECENT_EXTRA_DAYS = 3          # a second deal made this recently, after the original, is "the duplicate"
+from .pipeline import distribution
 
 
 # ---------- the AE of a deal ----------
@@ -36,30 +40,67 @@ def ae_for(owner_id) -> dict | None:
     return None
 
 
+_UNQUALIFIED_QUIET_DAYS = 90
+
+
+# ---------- a deal parked as unqualified ----------
+def parked(c, deal: dict) -> tuple[str, int]:
+    """(stage name, days it has been there) if the deal sits in an Unqualified stage, else ("", 0).
+    Read-only; a stage that can't be read raises, so nothing is sent on a guess."""
+    if not deal.get("stage_id"):
+        return "", 0
+    name = (c.get(f"/stages/{deal['stage_id']}").get("data") or {}).get("name") or ""
+    if "unqualified" not in name.lower():
+        return "", 0
+    since = str(deal.get("stage_change_time") or deal.get("add_time") or "").replace("T", " ")[:19]
+    start = dt.datetime.strptime(since, "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc)
+    return name, max(0, (dt.datetime.now(dt.timezone.utc) - start).days)
+
+
+def _quiet_reason(stage: str, days: int) -> str:
+    return (f"in {stage} for {days} day(s), under {_UNQUALIFIED_QUIET_DAYS}: no alert"
+            if stage and days < _UNQUALIFIED_QUIET_DAYS else "")
+
+
+# ---------- an owner who has left ----------
+def departed(owner_id) -> str:
+    """Full name of the owner if they have left the team, else ""."""
+    for key, (uid, full) in config.AE_DIRECTORY.items():
+        if str(uid) == str(owner_id) and key in config.REMOVED_AES:
+            return full
+    return ""
+
+
+def _new_owner(r: dict, st: dict, record: bool) -> dict | None:
+    """The AE who takes over a departed AE's deal. Chosen once per submission."""
+    name = st.get("new_ae") or distribution.rotate(
+        {"phone": r.get("number", ""), "message": r.get("message", "")}, record=record)
+    uid = (config.AE_DIRECTORY.get((name or "").lower()) or ("",))[0]
+    ae = ae_for(uid) if uid else None
+    return dict(ae, id=int(uid)) if ae else None
+
+
 # ---------- which deal is "the original" ----------
 def _ts(d: dict) -> float:
     return d.get("added") or d.get("ts") or 0
 
 
-def pick_original(deals: list[dict]) -> tuple[dict | None, list[dict], str]:
+def pick_original(deals: list[dict], keep=None) -> tuple[dict | None, list[dict], str]:
     """(original, duplicate deals to merge into it, reason for manual review or "").
-    The original is the oldest deal. Any newer deal that is open and was made in the last few
-    days is a duplicate to merge; any other extra deal makes the choice unsafe -> manual review."""
+    The original is the oldest deal owned by a current AE; failing that the oldest of an AE
+    who left; failing that the oldest. Other open deals are merged into it (Won / Lost ones
+    are left as they are). Two different current AEs -> manual review.
+    keep = the deal id already being handled, so a retry stays on it."""
     deals = sorted({d["id"]: d for d in deals}.values(), key=_ts)
     if not deals:
         return None, [], ""
-    orig, rest = deals[0], deals[1:]
-    extras, odd = [], []
-    now = time.time()
-    for d in rest:
-        if d.get("status") == "open" and _ts(d) >= now - _RECENT_EXTRA_DAYS * 86400 and _ts(d) >= _ts(orig):
-            extras.append(d)
-        else:
-            odd.append(d)
-    if odd:
-        ids = ", ".join(f"#{d['id']}" for d in [orig] + odd)
-        return orig, [], f"Several earlier deals for this person ({ids}): the original can't be told apart. Check by hand."
-    return orig, extras, ""
+    mine = [d for d in deals if ae_for(d.get("owner_id"))]
+    pool = mine or [d for d in deals if departed(d.get("owner_id"))] or deals
+    orig = next((d for d in deals if d["id"] == keep), pool[0])
+    if len({str(d.get("owner_id")) for d in mine}) > 1:
+        who = ", ".join(f"#{d['id']} {d.get('owner_name') or d.get('owner_id')}" for d in mine)
+        return orig, [], f"Two AEs each have a deal for this person ({who}): check by hand."
+    return orig, [d for d in deals if d["id"] != orig["id"] and d.get("status") == "open"], ""
 
 
 # ---------- what is new in the submission ----------
@@ -124,8 +165,8 @@ def new_info(person: dict, r: dict, fields: dict) -> dict:
         else:
             out["conflict"].append(label)
     blob = _norm(json.dumps(person, default=str))
-    for col, label in (("company", "Company name"), ("designation", "Job title")):
-        v = (r.get(col) or "").strip()
+    for col, label in (("company", "Company (from LinkedIn)"), ("designation", "Job title (from LinkedIn)")):
+        v = (r.get(col) or "").strip()          # the form doesn't ask these: the app looked them up
         if v and _norm(v) not in blob:
             out["new"][label] = v
     return out
@@ -166,31 +207,39 @@ def notify_status(sid: str) -> str:
 # ---------- preview (read-only) ----------
 def preview(c, r: dict, entry: dict, deals: list[dict], fields: dict, domain: str, reason: str) -> None:
     """Fill the plan entry of a returning lead. Only GET calls."""
-    orig, extras, review = pick_original(deals)
     sid = sub_id(r.get("_sub") or r["_row"], entry["key"])
     st = state(sid)
+    orig, extras, review = pick_original(deals, st.get("deal_id"))
     entry["status"] = "duplicate"
     entry["deal_id"] = orig["id"]
     entry["title"] = orig.get("title") or entry.get("title", "")
     entry["owner"] = orig.get("owner_name") or entry.get("owner", "")
-    ae = ae_for(orig.get("owner_id"))
+    live = c.get(f"/deals/{orig['id']}").get("data") or {}
+    stage, days = parked(c, live)
+    quiet = _quiet_reason(stage, days)
+    left = "" if quiet else st.get("left") or departed(orig.get("owner_id"))
+    ae = _new_owner(r, st, record=False) if left else ae_for(orig.get("owner_id"))
+    if left and ae:
+        entry["owner"] = ae["name"]
     pdata = {}
     try:
         pdata = c.get(f"/persons/{orig['person_id']['value']}").get("data") or {}
     except Exception:  # noqa: BLE001 — the preview still shows the match
         pass
     info = new_info(pdata, r, fields) if pdata else {"fill": {}, "new": {}, "conflict": []}
-    block = review or ("" if ae else
+    block = review or ("" if ae or quiet else
                        f"The deal owner ({orig.get('owner_name') or orig.get('owner_id')}) is not one of the AEs with a mailbox: check by hand.")
     status = orig.get("status") or ""
-    will_reopen = status == "lost"
+    will_reopen = status == "lost" and not stage
     entry["dup"] = {
         "sub_id": sid, "reason": reason, "blocked": bool(block), "review": block,
         "deal": {"id": orig["id"], "title": orig.get("title"), "status": status, "owner": orig.get("owner_name"),
                  "url": f"https://{domain}.pipedrive.com/deal/{orig['id']}" if domain else ""},
         "merge": [{"id": d["id"], "title": d.get("title")} for d in extras],
-        "notify": {"to": (f"{ae['name']} <{ae['email']}> (alert in the Agentalerts chat space)" if ae else ""),
-                   "status": notify_status(sid)},
+        "notify": {"to": (f"{ae['name']} <{ae['email']}> (alert in the Agentalerts chat space)" if ae and not quiet else ""),
+                   "status": "Not needed" if quiet else notify_status(sid)},
+        "quiet": quiet,
+        "reassign": {"from": left, "to": ae["full"]} if left and ae else None,
         "reopen": will_reopen, "won": status == "won",
         "new_info": info["new"], "conflicts": info["conflict"],
         "done": bool(st.get("done")),
@@ -199,7 +248,8 @@ def preview(c, r: dict, entry: dict, deals: list[dict], fields: dict, domain: st
         f"DUPLICATE of deal #{orig['id']} ({status or '?'}), owner {orig.get('owner_name') or '?'} — no new deal",
         ("will reopen the deal" if will_reopen else
          "deal is Won: stays Won, flagged for the AE" if status == "won" else "deal stays in its current stage"),
-    ] + ([f"will merge duplicate deal #{d['id']} into it" for d in extras])
+    ] + ([quiet] if quiet else []) + ([f"{left} has left: will reassign the deal to {ae['name']}"] if left and ae else []) \
+      + [f"will merge duplicate deal #{d['id']} into it" for d in extras]
     if block:
         entry["notes"].append(block)
 
@@ -209,7 +259,17 @@ class DupError(RuntimeError):
     pass
 
 
-def _message(ae: dict, name: str, url: str) -> str:
+def _message(ae: dict, name: str, url: str, left: str = "") -> str:
+    if left:
+        return (f"*Returning Lead, reassigned to you – {name}*\n"
+                f"@{ae['name']} ({ae['email']})\n\n"
+                f"Hi {ae['name']},\n"
+                f"{name} has submitted another form with Beyond Border and expressed renewed interest.\n"
+                f"This was {left}'s deal. {left} is no longer on the team, so the deal is now yours.\n"
+                "Please reach out to the lead at your earliest convenience. Any newly submitted information will be added "
+                "to the existing Pipedrive deal.\n"
+                f"Pipedrive Deal: {url}\n\n"
+                "Thanks")
     return (f"*Returning Lead – {name}*\n"
             f"@{ae['name']} ({ae['email']})\n\n"
             f"Hi {ae['name']},\n"
@@ -217,10 +277,10 @@ def _message(ae: dict, name: str, url: str) -> str:
             "Please reach out to the lead at your earliest convenience. Any newly submitted information will be added "
             "to the existing Pipedrive deal.\n"
             f"Pipedrive Deal: {url}\n\n"
-            "Thanks,\nBeyond Border")
+            "Thanks")
 
 
-def _note_html(r: dict, when: str, info: dict, ae: dict, prev: str, cur: str, merged: str, owner: str) -> str:
+def _note_html(r: dict, when: str, info: dict, alerted: str, prev: str, cur: str, merged: str, owner: str) -> str:
     li = lambda s: f"<li>{html.escape(s)}</li>"                       # noqa: E731
     if info["new"]:
         new = "<p>Newly submitted information:</p><ul>" + "".join(li(f"{k}: {v}") for k, v in info["new"].items()) + "</ul>"
@@ -232,9 +292,9 @@ def _note_html(r: dict, when: str, info: dict, ae: dict, prev: str, cur: str, me
     return ("<p><b>Returning Lead – Duplicate Form Submission</b></p>"
             f"<p>This lead has submitted another form with Beyond Border on {html.escape(when)}.</p>" + new
             + "<p>Actions taken:</p><ul>"
-            + li(f"AE notified: {ae['full']} ({ae['email']})") + li(f"Previous deal status: {prev}")
+            + li(alerted) + li(f"Previous deal status: {prev}")
             + li(f"Current deal status: {cur}") + li(f"Duplicate deal merged: {merged}")
-            + li(f"Deal owner retained: {owner}") + "</ul>")
+            + li(owner) + "</ul>")
 
 
 def _owner(deal: dict):
@@ -257,7 +317,7 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
 
     try:
         # 1. re-check against the live data, read the original deal and its owner
-        orig, extras, review = pick_original(deals)
+        orig, extras, review = pick_original(deals, st.get("deal_id"))
         if not orig:
             raise DupError("The existing deal can no longer be found in Pipedrive.")
         if review:
@@ -266,10 +326,16 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
         if deal.get("deleted") or deal.get("status") == "deleted":
             raise DupError(f"Deal #{orig['id']} was deleted in Pipedrive.")
         owner_id = _owner(deal)
-        ae = ae_for(owner_id)
-        if not ae:
+        stage, days = parked(c, deal)
+        quiet = "" if st.get("notified") else _quiet_reason(stage, days)
+        left = "" if quiet else st.get("left") or departed(owner_id)
+        ae = _new_owner(r, st, record=True) if left else ae_for(owner_id)
+        if left and ae:
+            st["left"], st["new_ae"], owner_id = left, ae["name"], ae["id"]
+            _save(sid, st)                              # the turn is used: keep the choice
+        if not ae and not quiet:
             raise DupError(f"The deal owner (id {owner_id}) is not one of the AEs with a mailbox: check by hand.")
-        if st.get("owner_id") and str(st["owner_id"]) != str(owner_id):
+        if not left and st.get("owner_id") and str(st["owner_id"]) != str(owner_id):
             raise DupError("The deal owner changed since this submission was first handled: check by hand.")
         st.setdefault("owner_id", owner_id)
         st.setdefault("prev_status", deal.get("status"))
@@ -277,11 +343,14 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
         st["deal_id"] = orig["id"]
         name = r.get("name", "").strip() or entry.get("name", "")
         url = f"https://{config.PIPEDRIVE_DOMAIN}.pipedrive.com/deal/{orig['id']}"
-        step(f"revalidated: deal #{orig['id']} ({deal.get('status')}), owner {ae['name']}")
+        step(f"revalidated: deal #{orig['id']} ({deal.get('status')}), "
+             + (f"owner {left} (left), going to {ae['name']}" if left else f"owner {ae['name']}" if ae else f"owner id {owner_id}"))
 
         # 2. alert the AE: no further step unless it was confirmed sent
-        if not st.get("notified"):
-            res = notify.send(_message(ae, name, url), force=True)
+        if quiet:
+            step(quiet)
+        elif not st.get("notified"):
+            res = notify.send(_message(ae, name, url, left), force=True)
             ok = res.get("google_chat") == "sent"
             if not ok:
                 st["notify_error"] = str(next(iter(res.values())))[:200]
@@ -291,10 +360,18 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
             st["notified"] = time.time()
             st.pop("notify_error", None)
             _save(sid, st)
-        step(f"AE alerted: {ae['name']} ({ae['email']})")
+        if not quiet:
+            step(f"AE alerted: {ae['name']} ({ae['email']})")
+
+        if left and str(_owner(c.get(f"/deals/{orig['id']}")["data"])) != str(owner_id):
+            c.update_deal(orig["id"], {"user_id": owner_id})
+            if str(_owner(c.get(f"/deals/{orig['id']}")["data"])) != str(owner_id):
+                raise DupError(f"Deal #{orig['id']} could not be reassigned to {ae['name']}.")
+        if left:
+            step(f"reassigned the deal from {left} to {ae['name']}")
 
         # 3. status
-        if deal.get("status") == "lost" and not st.get("reopened"):
+        if deal.get("status") == "lost" and not stage and not st.get("reopened"):
             c.update_deal(orig["id"], {"status": "open"})
             if c.get(f"/deals/{orig['id']}")["data"].get("status") != "open":
                 raise DupError(f"Deal #{orig['id']} did not reopen.")
@@ -341,8 +418,12 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
             cur = c.get(f"/deals/{orig['id']}")["data"].get("status")
             when = dt.datetime.now(dt.timezone.utc).strftime("%d %b %Y %H:%M UTC")
             c.write_call("POST", "/notes", {"content": _note_html(
-                r, when, info, ae, st.get("prev_status") or "?", cur or "?",
-                "Yes" if merged else "Not required", ae["full"]), "deal_id": orig["id"], "person_id": pid})
+                r, when, info,
+                f"AE not alerted: {quiet}" if quiet else f"AE notified: {ae['full']} ({ae['email']})",
+                st.get("prev_status") or "?", cur or "?",
+                "Yes" if merged else "Not required",
+                f"Deal reassigned from {left} (left the team) to {ae['full']}" if left
+                else f"Deal owner retained: {ae['full'] if ae else 'unchanged'}"), "deal_id": orig["id"], "person_id": pid})
             st["noted"] = True
             _save(sid, st)
         step("added the Returning Lead note to the deal")
@@ -354,14 +435,14 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
             now = _owner(c.get(f"/deals/{orig['id']}")["data"])
             if str(now) != str(owner_id):
                 raise DupError("The deal owner changed and could not be put back: fix it in Pipedrive.")
-        step("deal owner verified unchanged")
+        step("deal owner verified" + ("" if left else " unchanged"))
 
         st["done"] = time.time()
         _save(sid, st)
         entry["status"] = "duplicate"
         entry["deal_id"] = orig["id"]
         entry["title"] = deal.get("title") or entry.get("title", "")
-        entry["owner"] = ae["name"]
+        entry["owner"] = ae["name"] if ae else entry.get("owner", "")
         link = links.get(key) or {"deal_id": orig["id"], "person_id": pid, "last": want}
         link["rows"] = sorted(set(link.get("rows") or []) | {r["_row"]})
         links[key] = link
