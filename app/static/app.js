@@ -21,7 +21,7 @@ $("#themeToggle").addEventListener("click", () => {
 });
 
 // ── Router ──────────────────────────────────────────────────────────────────
-const PAGES = { dashboard: "Dashboard", leads: "Leads", review: "Needs review", duplicates: "Duplicates", pipedrive: "Pipedrive", licheck: "LinkedIn check", gtm: "GTM Sheet", written: "Written on Pipedrive", inprogress: "In Progress", services: "Services" };
+const PAGES = { dashboard: "Dashboard", leads: "Leads", review: "Needs review", duplicates: "Duplicates", pipedrive: "Pipedrive", licheck: "LinkedIn check", gtm: "GTM Sheet", written: "Written on Pipedrive", leadstatus: "Lead Status", services: "Services" };
 // "#leads/rejected" opens the Leads page filtered to that status (dashboard tiles link here).
 // "#leads/accepted?ae=Rahul&from=…&to=…" lists the leads behind one AE Workload bar.
 let _statusFilter = "all", _aeF = null;
@@ -728,18 +728,19 @@ async function pdLoadWritten() {
     <td><span class="pd-tag pd-${e.status}">${_PD_DONE[e.status] || e.status}</span>${pdWhat(e)}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">${_wrF.when === "all" ? "Nothing written yet." : "Nothing written on this date."}</td></tr>`);
 }
 wireDateFilter("#wrWhen", "#wrDate", _wrF, () => pdLoadWritten());
-const _ipF = { when: "all", date: "" };
+const _ipF = { when: "all", date: "", status: "all" };
 async function ipLoad() {
   let d; try { d = await readResponse(await fetch("/api/source-status/history")); } catch { return; }
   $("#ipCount").textContent = d.items.filter((e) => pdWhen(_tsDay(e.at)).includes("week")).length;   // this week, like Written on Pipedrive
-  const shown = d.items.filter((e) => dayMatches(_tsDay(e.at), _ipF));
+  const shown = d.items.filter((e) => dayMatches(_tsDay(e.at), _ipF) && (_ipF.status === "all" || (e.status || "In Progress") === _ipF.status));
   const checked = d.checked ? ` · last checked ${new Date(d.checked * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
   $("#ipShown").textContent = `${shown.length} marked${checked}` + (d.error ? ` · last check failed: ${d.error}` : "");
-  setHTML($("#ipRows"), shown.map((e) => `<tr><td>${new Date(e.at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td><b>${esc(e.name)}</b><div class="subtle">${esc(e.email)}</div></td><td>${pdDeal({ deal_id: e.deal_id, title: e.deal || "Deal " + e.deal_id }, d.domain)}</td><td>${esc(e.ae)}</td><td>${esc(e.stage)}</td><td>${esc(e.tab)} · ${esc(e.cell)}</td></tr>`).join("")
-    || `<tr><td colspan="6" class="empty">${_ipF.when === "all" ? "Nothing marked yet." : "Nothing marked on this date."}</td></tr>`);
+  setHTML($("#ipRows"), shown.map((e) => `<tr><td>${new Date(e.at * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td><b>${esc(e.name)}</b><div class="subtle">${esc(e.email)}</div></td><td>${pdDeal({ deal_id: e.deal_id, title: e.deal || "Deal " + e.deal_id }, d.domain)}</td><td>${esc(e.ae)}</td><td>${esc(e.stage)}</td><td><span class="pd-tag">${esc(e.status || "In Progress")}</span></td><td>${esc(e.tab)} · ${esc(e.cell)}</td></tr>`).join("")
+    || `<tr><td colspan="7" class="empty">${_ipF.when === "all" && _ipF.status === "all" ? "Nothing marked yet." : "Nothing marked for this filter."}</td></tr>`);
 }
 wireDateFilter("#ipWhen", "#ipDate", _ipF, () => ipLoad());
-window.addEventListener("hashchange", () => { if (location.hash === "#inprogress") ipLoad(); });
+$("#ipStatus").addEventListener("change", (e) => { _ipF.status = e.target.value; ipLoad(); });
+window.addEventListener("hashchange", () => { if (location.hash === "#leadstatus") ipLoad(); });
 setTimeout(ipLoad, 0);
 setInterval(() => { if (!document.hidden) ipLoad(); }, 60000);
 $("#pdRows").addEventListener("change", (e) => {

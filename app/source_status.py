@@ -1,16 +1,18 @@
-"""Mark qualified leads "In Progress" in the source sheet.
+"""Keep the lead sheet's "Lead Status" in step with the Pipedrive deal.
 
-A lead the agent put into Pipedrive is qualified once an AE moves its deal to
-"First Outreach" (or any later stage up to "Deal Won"; not Lost, Nurture or
-Unqualified). Then its row on the Website Leads, WA Chatbot or Meta Leads tab
-gets "In Progress" in the "Lead Status" column.
+- The AE moves the deal to "First Outreach" (or any later stage up to "Deal Won"):
+  the lead's row gets "In Progress".
+- The AE moves it to "Unqualified": the row gets "Dead lead" (on Meta Leads the
+  dropdown has "Not qualified" instead, so that is what is written there).
 
-Marking starts below one row on each tab (_AFTER, the team's choice of
+The deal is found in Pipedrive by the lead's email / phone, so deals made by hand
+count too. Marking starts below one row on each tab (_AFTER, the team's choice of
 14 Dec 2026): that row and everything above it is left as it is.
 
-Only an empty cell is written, so anything the team typed stays. Each lead is
-handled once. Pipedrive is only read. Every mark is kept in a history (the
-"In Progress" page).
+A cell is written when it is empty or still holds what LeadSearch wrote itself
+(so "In Progress" becomes "Dead lead" when the deal is moved); anything else the
+team typed stays. Pipedrive is only read. Every mark is kept in a history (the
+"Lead Status" page).
 """
 from __future__ import annotations
 
@@ -25,6 +27,12 @@ from . import config, db, pipedrive, sheets
 from .gtm import _digits, _hkey, _parse_date, _swapped
 
 STATUS = "In Progress"
+DEAD = "Dead lead"
+_TAB_LABEL = {("Meta Leads", DEAD): "Not qualified "}     # that tab's dropdown has no "Dead lead"
+
+
+def _label(status: str, tab: str) -> str:
+    return _TAB_LABEL.get((tab, status), status)
 TABS = ("Website Leads", "WA Chatbot lead form", "Meta Leads")
 # The last row on each tab that is NOT marked, recognised by its email and date
 # (hashed: no lead details in the code), so it is found even if rows move.
@@ -66,6 +74,7 @@ def _remember(entries: list[dict]) -> None:
 def _entry(lead: dict, deal: dict, tab: str, cell: str, at: float) -> dict:
     return {"at": at, "lead": lead.get("id"), "name": lead.get("name") or deal.get("person_name") or "",
             "email": lead.get("email") or "", "tab": tab, "cell": cell, "deal_id": deal.get("id"),
+            "status": deal.get("kind") or STATUS,
             "deal": deal.get("title") or "", "ae": deal.get("owner_name") or "", "stage": deal.get("stage") or ""}
 
 
@@ -89,32 +98,59 @@ def _keys(lead: dict) -> set[str]:
     return out - {""}
 
 
-def _qualified(c, since: str | None) -> dict[int, dict]:
-    """Deals between "First Outreach" and "Deal Won", by id. since (a Pipedrive
-    "YYYY-MM-DD HH:MM:SS" UTC time): only deals changed from then on."""
+def _scan(c, since: str | None) -> tuple[dict, dict]:
+    """The pipeline's deals as ({email / "phone:digits": [deal]}, {deal id: deal}).
+    kind = "In Progress" (First Outreach up to Deal Won), "Dead lead" (Unqualified)
+    or None. since (a Pipedrive "YYYY-MM-DD HH:MM:SS" UTC time): only deals changed
+    from then on."""
     pipes = c.get("/pipelines").get("data") or []
     pipe = next((p for p in pipes if _hkey(p["name"]) == _hkey(config.PIPEDRIVE_PIPELINE)), None)
     stages = c.get("/stages", pipeline_id=pipe["id"]).get("data") or [] if pipe else []
     order = {_hkey(s["name"]): s["order_nr"] for s in stages}
     first, won = order.get(_hkey("First Outreach")), order.get(_hkey("Deal Won"))
-    if first is None or won is None:
-        raise pipedrive.PipedriveError('Stage "First Outreach" or "Deal Won" not found: nothing marked.')
-    names = {s["id"]: s["name"] for s in stages if first <= s["order_nr"] <= won}
+    if first is None or won is None or order.get(_hkey("Unqualified")) is None:
+        raise pipedrive.PipedriveError('Stage "First Outreach", "Deal Won" or "Unqualified" not found: nothing marked.')
+    names = {s["id"]: s["name"] for s in stages}
+    kinds = {s["id"]: (STATUS if first <= s["order_nr"] <= won else DEAD if _hkey(s["name"]) == _hkey("Unqualified") else None)
+             for s in stages}
     params = {"status": "all_not_deleted"}
     if since:
         params["sort"] = "update_time DESC"
-    out = {}
+    by_key, by_id = {}, {}
     for d in c.iter_paged("/deals", **params):
-        if since and str(d.get("update_time") or "9") < since:
+        upd = str(d.get("update_time") or d.get("add_time") or "")
+        if since and (upd or "9") < since:
             break                                      # newest first: the rest are older
-        if d.get("status") != "lost" and (d.get("stage_id") in names or d.get("status") == "won"):
-            out[d["id"]] = {"id": d["id"], "title": d.get("title"), "owner_name": d.get("owner_name"),
-                            "person_name": d.get("person_name"), "stage": names.get(d.get("stage_id"), "Won")}
-    return out
+        if pipe and d.get("pipeline_id") not in (None, pipe["id"]):
+            continue
+        kind = kinds.get(d.get("stage_id"))
+        if d.get("status") == "won":
+            kind = STATUS
+        elif d.get("status") == "lost" and kind != DEAD:
+            kind = None
+        p = d.get("person_id") if isinstance(d.get("person_id"), dict) else {}
+        deal = {"id": d["id"], "title": d.get("title"), "owner_name": d.get("owner_name"),
+                "person_name": d.get("person_name"), "kind": kind, "ts": upd,
+                "stage": names.get(d.get("stage_id"), "Won" if d.get("status") == "won" else "")}
+        by_id[d["id"]] = deal
+        keys = [e["value"].strip().lower() for e in p.get("email") or [] if e.get("value")]
+        keys += ["phone:" + _digits(ph["value"]) for ph in p.get("phone") or [] if len(_digits(ph.get("value"))) >= 7]
+        for k in keys:
+            by_key.setdefault(k, []).append(deal)
+    return by_key, by_id
+
+
+def _deal_of(lead: dict, links: dict, by_key: dict, by_id: dict) -> dict | None:
+    """The lead's deal: the newest of its person's deals (matched by email / phone
+    in Pipedrive) and the deal this app linked it to."""
+    found = [d for k in _keys(lead) for d in by_key.get(k, [])]
+    found += [by_id[links[k]["deal_id"]] for k in _keys(lead)
+              if isinstance(links.get(k), dict) and links[k].get("deal_id") in by_id]
+    return max(found, key=lambda d: d["ts"]) if found else None
 
 
 def mark_qualified(live: bool = True) -> dict:
-    """Write "In Progress" for the newly qualified leads. live=False only plans
+    """Write the status for leads whose deal changed. live=False only plans
     (over every deal)."""
     out = {"marked": 0, "not_found": 0, "plan": []}
     if not config.GOOGLE_SOURCE_SHEET_ID or not config.PIPEDRIVE_API_TOKEN or config.HOLD_SOURCE_WRITES:
@@ -122,22 +158,32 @@ def mark_qualified(live: bool = True) -> dict:
     now = time.time()
     full = not live or now - _last["full"] >= _FULL_EVERY
     since = None if full else dt.datetime.utcfromtimestamp(_last["check"] - 180).strftime("%Y-%m-%d %H:%M:%S")
-    good = _qualified(pipedrive.Client(write=False), since)
+    by_key, by_id = _scan(pipedrive.Client(write=False), since)
     links, state = pipedrive._links(), _state()
     leads = db.list_leads()
+    hist = history()
     if live and full and db.meta_get("src_q_backfilled") != "1":
-        by_id = {l["id"]: l for l in leads}
-        _remember([_entry(by_id[i], good.get(deal) or {"id": deal}, TABS[0] if t == "W" else TABS[2],
+        by_lead = {l["id"]: l for l in leads}
+        _remember([_entry(by_lead[i], by_id.get(deal) or {"id": deal}, TABS[0] if t == "W" else TABS[2],
                           ("N" if t == "W" else "T") + str(row), _FIRST_AT)
-                   for t, i, row, deal in _FIRST_RUN if i in by_id])
+                   for t, i, row, deal in _FIRST_RUN if i in by_lead])
         db.meta_set("src_q_backfilled", "1")
+        hist = history()
+    last = {}                                          # lead -> what we wrote last
+    for e in hist:
+        last.setdefault(e["lead"], e.get("status") or STATUS)
     pending = []                                       # (app lead, its deal)
     for l in leads:
-        link = next((links[k] for k in _keys(l) if k in links), None)
-        if link and link["deal_id"] in good and str(l["id"]) not in state \
-                and (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID:
-            pending.append((l, good[link["deal_id"]]))
-    done = []
+        if (l.get("id") or 0) <= config.PIPEDRIVE_AFTER_LEAD_ID or l.get("status") == "rejected":
+            continue
+        deal = _deal_of(l, links, by_key, by_id)
+        if not deal or not deal["kind"] or last.get(l["id"]) == deal["kind"]:
+            continue
+        done = state.get(str(l["id"]))
+        if done == deal["kind"] or (done == 1 and deal["kind"] == STATUS):
+            continue
+        pending.append((l, deal))
+    done_entries = []
     if pending:
         sh = sheets._client().open_by_key(config.GOOGLE_SOURCE_SHEET_ID)
         tabs = []
@@ -166,27 +212,31 @@ def mark_qualified(live: bool = True) -> dict:
                 out["not_found"] += 1
                 continue
             t, row, _ = hit
-            sc, r = t["sc"], t["values"][row]
             if t["after"] is None:
                 continue                               # tried again once the start row is found
             if row <= t["after"]:
-                state[str(l["id"])] = 1                # from before marking started
+                state[str(l["id"])] = deal["kind"]     # from before marking started
                 continue
-            if not (r[sc] if sc < len(r) else "").strip():
+            sc, r = t["sc"], t["values"][row]
+            cur = (r[sc] if sc < len(r) else "").strip()
+            mine = _label(last[l["id"]], t["title"]).strip() if l["id"] in last else ""
+            if not cur or cur == mine:
+                text = _label(deal["kind"], t["title"])
                 a1 = rowcol_to_a1(row + 1, sc + 1)
-                t["cells"].append({"range": a1, "values": [[STATUS]]})
-                out["plan"].append({"tab": t["title"], "cell": a1, "lead": l["id"], "deal_id": deal["id"]})
-                done.append(_entry(l, deal, t["title"], a1, now))
+                t["cells"].append({"range": a1, "values": [[text]]})
+                out["plan"].append({"tab": t["title"], "cell": a1, "lead": l["id"], "deal_id": deal["id"],
+                                    "status": deal["kind"]})
+                done_entries.append(_entry(l, deal, t["title"], a1, now))
                 r += [""] * (sc + 1 - len(r))
-                r[sc] = STATUS
-            state[str(l["id"])] = 1
+                r[sc] = text
+            state[str(l["id"])] = deal["kind"]
         for t in tabs:
             if t["cells"] and live:
                 t["ws"].batch_update(t["cells"], value_input_option="USER_ENTERED")
     out["marked"] = len(out["plan"])
     if live:
         db.meta_set("src_qualified", json.dumps(state))
-        _remember(done)
+        _remember(done_entries)
         _last["check"] = now
         if "no_start_row" in out:
             _last["error"] = "start row not found on " + ", ".join(out["no_start_row"])
