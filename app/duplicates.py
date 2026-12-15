@@ -80,6 +80,17 @@ def departed(owner_id) -> str:
     return ""
 
 
+_NOT_AE = "the deal's owner is not one of the AEs: it goes to an AE, no chat alert"
+
+
+def stranger(owner_id, owner_name="") -> str:
+    """Who owns the deal if that is neither one of the AEs nor someone who left (e.g. a
+    manager or an ex-colleague): the deal is simply given to an AE, nobody is alerted."""
+    if ae_for(owner_id) or departed(owner_id):
+        return ""
+    return owner_name or str(owner_id or "nobody")
+
+
 def _new_owner(r: dict, st: dict, record: bool) -> dict | None:
     """The AE who takes over a departed AE's deal. Chosen once per submission."""
     name = st.get("new_ae") or distribution.rotate(
@@ -225,7 +236,11 @@ def preview(c, r: dict, entry: dict, deals: list[dict], fields: dict, domain: st
     entry["owner"] = orig.get("owner_name") or entry.get("owner", "")
     days, start = gap(r, deals)
     quiet = "" if st.get("notified") else _quiet_reason(days, start, orig["id"], sid)
-    left = "" if quiet else st.get("left") or departed(orig.get("owner_id"))
+    other = stranger(orig.get("owner_id"), orig.get("owner_name"))
+    silent = bool(other or st.get("silent"))
+    if silent:
+        quiet = quiet or _NOT_AE
+    left = st.get("left") or ("" if quiet and not silent else departed(orig.get("owner_id"))) or other
     ae = _new_owner(r, st, record=False) if left else ae_for(orig.get("owner_id"))
     if left and ae:
         entry["owner"] = ae["name"]
@@ -247,7 +262,7 @@ def preview(c, r: dict, entry: dict, deals: list[dict], fields: dict, domain: st
         "notify": {"to": (f"{ae['name']} <{ae['email']}> (alert in the Returning Leads chat space)" if ae and not quiet else ""),
                    "status": "Not needed" if quiet else notify_status(sid)},
         "quiet": quiet, "days_since": days or None,
-        "reassign": {"from": left, "to": ae["full"]} if left and ae else None,
+        "reassign": {"from": left, "to": ae["full"], "silent": silent} if left and ae else None,
         "reopen": will_reopen, "won": status == "won",
         "new_info": info["new"], "conflicts": info["conflict"],
         "done": bool(st.get("done")),
@@ -256,7 +271,7 @@ def preview(c, r: dict, entry: dict, deals: list[dict], fields: dict, domain: st
         f"DUPLICATE of deal #{orig['id']} ({status or '?'}), owner {orig.get('owner_name') or '?'} — no new deal",
         ("will reopen the deal" if will_reopen else
          "deal is Won: stays Won, flagged for the AE" if status == "won" else "deal stays in its current stage"),
-    ] + ([quiet] if quiet else []) + ([f"{left} has left: will reassign the deal to {ae['name']}"] if left and ae else []) \
+    ] + ([quiet] if quiet else []) + ([(f"{left} is not an AE" if silent else f"{left} has left") + f": will reassign the deal to {ae['name']}"] if left and ae else []) \
       + [f"will merge duplicate deal #{d['id']} into it" for d in extras]
     if block:
         entry["notes"].append(block)
@@ -338,12 +353,18 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
         owner_id = _owner(deal)
         days, start = gap(r, deals)
         quiet = "" if st.get("notified") else _quiet_reason(days, start, orig["id"], sid)
-        left = "" if quiet else st.get("left") or departed(owner_id)
+        other = stranger(owner_id, orig.get("owner_name"))
+        silent = bool(other or st.get("silent"))
+        if silent:
+            quiet = quiet or _NOT_AE
+        left = st.get("left") or ("" if quiet and not silent else departed(owner_id)) or other
         ae = _new_owner(r, st, record=True) if left else ae_for(owner_id)
         if left and ae:
             st["left"], st["new_ae"], owner_id = left, ae["name"], ae["id"]
+            if silent:
+                st["silent"] = True
             _save(sid, st)                              # the turn is used: keep the choice
-        if not ae and not quiet:
+        if not ae and (not quiet or silent):
             raise DupError(f"The deal owner (id {owner_id}) is not one of the AEs with a mailbox: check by hand.")
         if not left and st.get("owner_id") and str(st["owner_id"]) != str(owner_id):
             raise DupError("The deal owner changed since this submission was first handled: check by hand.")
@@ -355,7 +376,7 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
         name = r.get("name", "").strip() or entry.get("name", "")
         url = f"https://{config.PIPEDRIVE_DOMAIN}.pipedrive.com/deal/{orig['id']}"
         step(f"revalidated: deal #{orig['id']} ({deal.get('status')}), "
-             + (f"owner {left} (left), going to {ae['name']}" if left else f"owner {ae['name']}" if ae else f"owner id {owner_id}"))
+             + (f"owner {left} ({'not an AE' if silent else 'left'}), going to {ae['name']}" if left else f"owner {ae['name']}" if ae else f"owner id {owner_id}"))
 
         # 2. alert the AE: no further step unless it was confirmed sent
         if quiet:
@@ -433,7 +454,7 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
                 f"AE not alerted: {quiet}" if quiet else f"AE notified: {ae['full']} ({ae['email']})",
                 st.get("prev_status") or "?", cur or "?",
                 "Yes" if merged else "Not required",
-                f"Deal reassigned from {left} (left the team) to {ae['full']}" if left
+                f"Deal reassigned from {left} ({'not one of the AEs' if silent else 'left the team'}) to {ae['full']}" if left
                 else f"Deal owner retained: {ae['full'] if ae else 'unchanged'}"), "deal_id": orig["id"], "person_id": pid})
             st["noted"] = True
             _save(sid, st)
