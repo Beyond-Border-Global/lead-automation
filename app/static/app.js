@@ -623,7 +623,7 @@ function pdDup(e) {
   return `<div class="pd-dup"><div class="pd-dupmsg">${esc(_DUP_MSG)}</div>
     <div>Existing deal: ${dl.url ? `<a href="${esc(dl.url)}" target="_blank" rel="noopener">#${dl.id} ${esc(dl.title || "")} ↗</a>` : "#" + dl.id} · owner <b>${esc(dl.owner || "?")}</b> · status <b>${esc(dl.status || "?")}</b></div>
     <div>Deal will be reopened: <b>${x.reopen ? "Yes (it is Lost)" : x.won ? "No (Won: stays Won, flagged for the AE)" : "No (stays as it is)"}</b>${(x.merge || []).length ? " · will merge duplicate deal " + x.merge.map((m) => "#" + m.id).join(", ") + " into it" : ""}</div>
-    ${x.reassign ? `<div>Will be reassigned: <b>${esc(x.reassign.from)} (left) → ${esc(x.reassign.to)}</b></div>` : ""}
+    ${x.reassign ? `<div>Will be reassigned: <b>${esc(x.reassign.from)} (${x.reassign.silent ? "not an AE" : "left"}) → ${esc(x.reassign.to)}</b></div>` : ""}
     <div>Notify: ${esc(n.to || (x.quiet ? "nobody, " + x.quiet : "nobody (owner is not a known AE)"))} · <span class="msg ${st}">${esc(n.status || "Pending")}</span></div>
     <div>Newly submitted: ${info.length ? info.map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join(" · ") : "nothing new, the submission is still recorded in a note"}</div>
     ${x.review ? `<div class="msg err">⚠ ${esc(x.review)}</div>` : ""}</div>`;
