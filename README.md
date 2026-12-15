@@ -35,7 +35,7 @@ Repo: `github.com/Beyond-Border-Global/lead-automation` · hosted on Render (com
    **Review** page with the agent's suggestion.
 6. **Assign an AE** — on acceptance only, see [AE distribution](#ae-distribution).
 7. **Push** — accepted leads go to the Pipedrive sheet; clean values are
-   written back to the exact source row and marked *In Progress*.
+   written back to the exact source row; the lead sheet's Lead Status is set to *In Progress* (deal at First Outreach or later) or *Dead lead* (deal Unqualified) by the minute-by-minute Pipedrive check.
 8. **Pipedrive** — at `AUTO_PIPE_TIMES` (05:00 and 20:00 IST) new deals
    `<Visa>_<Name>` are created in *Consulting and agencies → New Lead*, owned
    by the AE. A lead whose person already has a deal is linked to it, not

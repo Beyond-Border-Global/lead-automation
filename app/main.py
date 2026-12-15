@@ -1952,7 +1952,8 @@ def _side_tabs_loop() -> None:
 
 def _qualified_loop() -> None:
     """Every minute: leads whose AE moved the deal to "First Outreach" or
-    further get "In Progress" in the lead sheet (see source_status.py)."""
+    further get "In Progress" in the lead sheet, those moved to "Unqualified" get
+    "Dead lead" (see source_status.py)."""
     wait = 20
     while not _scheduler_stop.wait(wait):
         wait = 60
@@ -1975,7 +1976,7 @@ def source_status_history() -> JSONResponse:
 
 @app.get("/api/source-status/preview")
 def source_status_preview() -> JSONResponse:
-    """What the next run would mark "In Progress". Writes nothing."""
+    """What the next run would mark (In Progress / Dead lead). Writes nothing."""
     return JSONResponse(source_status.mark_qualified(live=False))
 
 
