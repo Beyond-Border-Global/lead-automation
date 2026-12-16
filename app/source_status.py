@@ -113,7 +113,7 @@ def _scan(c, since: str | None) -> tuple[dict, dict]:
     names = {s["id"]: s["name"] for s in stages}
     kinds = {s["id"]: (STATUS if first <= s["order_nr"] <= won else DEAD if _hkey(s["name"]) == _hkey("Unqualified") else None)
              for s in stages}
-    params = {"status": "all_not_deleted"}
+    params = {"status": "all_not_deleted", "limit": pipedrive.DEALS_PAGE}
     if since:
         params["sort"] = "update_time DESC"
     by_key, by_id = {}, {}
@@ -158,7 +158,11 @@ def mark_qualified(live: bool = True) -> dict:
     now = time.time()
     full = not live or now - _last["full"] >= _FULL_EVERY
     since = None if full else dt.datetime.utcfromtimestamp(_last["check"] - 180).strftime("%Y-%m-%d %H:%M:%S")
-    by_key, by_id = _scan(pipedrive.Client(write=False), since)
+    with pipedrive._deals_lock:          # one deal listing at a time: two at once doubled the memory
+        by_key, by_id = _scan(pipedrive.Client(write=False), since)
+    if not by_id and not full:           # nothing changed: don't load every lead for nothing
+        _last["check"] = now
+        return out
     links, state = pipedrive._links(), _state()
     leads = db.list_leads()
     hist = history()

@@ -96,15 +96,15 @@ class Client:
         return self._req(method, path, json=payload)
 
     def iter_paged(self, path: str, **params):
-        """One page (500) at a time, so a long list is never held in memory whole."""
-        start = 0
+        """One page at a time (500, or limit=), so a long list is never held in memory whole."""
+        start, size = 0, params.pop("limit", 500)
         while True:
-            body = self.get(path, start=start, limit=500, **params)
+            body = self.get(path, start=start, limit=size, **params)
             yield from (body.get("data") or [])
             more = ((body.get("additional_data") or {}).get("pagination") or {})
             if not more.get("more_items_in_collection"):
                 return
-            start = more.get("next_start", start + 500)
+            start = more.get("next_start", start + size)
 
     def paged(self, path: str, **params) -> list[dict]:
         return list(self.iter_paged(path, **params))
@@ -290,6 +290,7 @@ def _links() -> dict[str, dict]:
         return {}
 
 
+DEALS_PAGE = 200                       # a full deal record is large: small pages keep memory down
 _DEALS_TTL = 90                       # seconds a read-only look at the deals is reused
 _deals_cache: dict = {"at": 0.0, "pipe": None, "idx": {}}
 _deals_lock = threading.Lock()         # one deal listing at a time: two at once doubled the memory
@@ -329,7 +330,7 @@ def _deal_index(c: "Client", pipe_id, fresh: bool = False) -> dict[str, list[dic
         if not fresh and _deals_cache["pipe"] == pipe_id and time.time() - _deals_cache["at"] < _DEALS_TTL:
             return _deals_cache["idx"]
         idx: dict[str, dict] = {}
-        for d in c.iter_paged("/deals", status="all_not_deleted"):
+        for d in c.iter_paged("/deals", status="all_not_deleted", limit=DEALS_PAGE):
             if d.get("pipeline_id") != pipe_id or not isinstance(d.get("person_id"), dict):
                 continue
             p = d["person_id"]

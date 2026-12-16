@@ -1961,6 +1961,7 @@ def _qualified_loop() -> None:
         try:
             with _sync_lock:
                 res = source_status.mark_qualified()
+            _free_memory()
             if res["marked"]:
                 print(f"[qualified] marked {res['marked']} In Progress")
         except Exception as e:  # noqa: BLE001 — keep the loop alive; try again next time
