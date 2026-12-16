@@ -1,4 +1,7 @@
 const $ = (s) => document.querySelector(s);
+// Signed out (cookie expired or password changed): go to the sign-in page.
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 401) location.href = "/login"; return r; };
 let pollTimer = null, _rescreening = false, _aes = [], _pipeHold = true;   // Pipe locked until the server says otherwise
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 // Only touch the DOM when the markup actually changed — the dashboard polls every

@@ -36,6 +36,9 @@ services:
         sync: false
       - key: PIPEDRIVE_DOMAIN
         value: bbg
+      # --- Sign-in: the app is open to anyone with the link until this is set ---
+      - key: APP_PASSWORD
+        sync: false
       # --- non-secret defaults (edit in dashboard anytime) ---
       - key: OPENROUTER_MODEL
         value: anthropic/claude-sonnet-5.5

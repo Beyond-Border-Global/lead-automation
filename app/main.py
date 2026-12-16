@@ -17,12 +17,13 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import health, notify, server_status, config, db, dedupe, gtm, pipedrive, queue_review, review_agent, sheets, returning, side_tabs, source_status, source_writeback
+from . import auth, health, notify, server_status, config, db, dedupe, gtm, pipedrive, queue_review, review_agent, sheets, returning, side_tabs, source_status, source_writeback
 from .pipeline import distribution, llm, orchestrator
 from .pipeline.linkedin import canonical_linkedin
 from .pipeline.urls import canonical_url
 
 app = FastAPI(title="LeadSearch")
+auth.install(app)                # sign-in for every page and /api call (auth.py)
 STATIC_DIR = config.ROOT / "app" / "static"
 
 
