@@ -202,6 +202,10 @@ PIPEDRIVE_WRITE = _get("PIPEDRIVE_WRITE", "false").lower() in ("1", "true", "yes
 # Hold: while true, NOTHING is written to Pipedrive or the GTM report sheet — by
 # any button, schedule or sync. Reads still work. Off by default since 8 Dec 2026
 # (every lead gets a deal); set to true to stop all writes again.
+# Sign-in (auth.py). Set APP_PASSWORD on the server to turn it on.
+APP_USER = _get("APP_USER", "BeyondBorder").strip()
+APP_PASSWORD = _get("APP_PASSWORD", "")
+
 HOLD_GTM_PIPEDRIVE = _get("HOLD_GTM_PIPEDRIVE", "false").lower() not in ("0", "false", "no", "off")
 # Hold for the lead (source) sheet: while true, the app never writes to it — no
 # "In Progress" marks, no cleaned values written back. Reads still work.
