@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 import time
 
 from gspread.utils import rowcol_to_a1
@@ -167,14 +168,23 @@ class _People:
                 self.up[b] = a
 
 
+_NO_LINKEDIN = "Lead didnt find linkedin"
+
+
+def _li_key(value) -> str:
+    m = re.search(r"linkedin\.com/in/([^/?#\s]+)", str(value or "").lower())
+    return "li:" + m.group(1) if m else ""
+
+
 def _lead_contacts(lead: dict) -> list[str]:
-    return [k for k in (_email_key(lead.get("email")), _phone_key(lead.get("phone"))) if k]
+    return [k for k in (_email_key(lead.get("email")), _phone_key(lead.get("phone")),
+                        _li_key(lead.get("link_raw"))) if k]
 
 
 def _row_values(t: dict, i: int) -> tuple:
     r = t["values"][i]
     cell = lambda c: r[c].strip() if c is not None and c < len(r) else ""
-    return cell, [k for k in (_email_key(cell(t["ec"])), _phone_key(cell(t["pc"]))) if k]
+    return cell, [k for k in (_email_key(cell(t["ec"])), _phone_key(cell(t["pc"])), _li_key(cell(t.get("lc")))) if k]
 
 
 def _people(leads: list[dict], links: dict, tabs: list[dict]) -> _People:
@@ -182,11 +192,12 @@ def _people(leads: list[dict], links: dict, tabs: list[dict]) -> _People:
     by_id = {l["id"]: l for l in leads}
     pairs = [_lead_contacts(l) for l in leads]
     pairs += [_row_values(t, i)[1] for t in tabs for i in range(1, len(t["values"]))]
-    # A number typed with many different emails ("1234567890") ties nobody together.
+    # A number or profile typed with many different emails ("1234567890") ties nobody together.
     emails: dict[str, set] = {}
     for keys in pairs:
-        if len(keys) == 2 and keys[1].startswith("phone:"):
-            emails.setdefault(keys[1], set()).add(keys[0])
+        for k in keys[1:]:
+            if not keys[0].startswith(("phone:", "li:")):
+                emails.setdefault(k, set()).add(keys[0])
     people.shared = shared = {p for p, e in emails.items() if len(e) > 3}
     for keys in pairs:
         people.same([k for k in keys if k not in shared])
@@ -248,7 +259,14 @@ def mark_qualified(live: bool = True) -> dict:
         t = {"title": title, "values": values, "ws": ws, "sc": col(("lead status",)),
              "dc": col(("date of lead", "date od lead", "timestamp")),
              "ec": col(("email",)), "pc": col(("number",)), "nc": col(("name",)), "cells": [],
-             "tc": col(("time of lead (hongkong time)", "time of lead"))}
+             "tc": col(("time of lead (hongkong time)", "time of lead")),
+             "lc": col(("linkedin profile url", "linkedin id", "linkedin profile"))}
+        # An unfilled chatbot variable in the LinkedIn cell reads as junk: say so plainly.
+        if t["lc"] is not None:
+            for i, r in enumerate(values[1:], start=1):
+                if t["lc"] < len(r) and r[t["lc"]].strip().startswith("{{"):
+                    t["cells"].append({"range": rowcol_to_a1(i + 1, t["lc"] + 1), "values": [[_NO_LINKEDIN]]})
+                    r[t["lc"]] = _NO_LINKEDIN
         if t["sc"] is None or (t["ec"] is None and t["pc"] is None):
             continue
         t["after"] = _start_row(t)
@@ -267,9 +285,7 @@ def mark_qualified(live: bool = True) -> dict:
     state["rows"] = handled
     done_entries = []
     for t in tabs:
-        if t["after"] is None:
-            continue
-        for i in range(t["after"] + 1, len(t["values"])):
+        for i in range(len(t["values"]) if t["after"] is None else t["after"] + 1, len(t["values"])):
             cell, keys = _row_values(t, i)
             found_deals = [theirs[w] for w in {people.of(k) for k in keys if k not in people.shared} if w in theirs]
             deal = max(found_deals, key=lambda d: d["ts"]) if found_deals else None

@@ -4,12 +4,13 @@ A sheet row used to be skipped whenever its email was on the "already seen"
 list, which includes the whole old backlog: a person who enquired months ago and
 filled a form again never came in. Rows below the handover row of their tab (the
 last one handled by hand, 8-9 Dec 2026) are now skipped only if the app already
-holds that entry.
+holds that entry: a form from the same person on another day is a new one, on the
+same platform too, so the AE hears about it.
 """
 from __future__ import annotations
 
 from . import config, db
-from .gtm import _digits, _parse_date
+from .gtm import _digits, _parse_date, _swapped
 from .source_status import _row_id
 
 # Last row handled by hand on each lead tab, by email and date (hashed).
@@ -31,14 +32,26 @@ def current_leads() -> list[dict]:
     return [l for l in db.list_leads() if (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID]
 
 
+def sub_key(chan_key: str, date: str) -> str:
+    """One form of one person on one platform, so it is taken in only once."""
+    return f"sub|{chan_key}|{(date or '').strip()}"
+
+
 def already_in(leads: list[dict], email: str, phone: str, channel: str, date: str) -> bool:
-    """Whether this entry is already one of `leads`: the same person on the same
-    channel, or on the same day in a lead that other entries were merged into."""
+    """Whether this entry is already one of `leads`: the same person, the same day,
+    on the same platform (or in a lead other entries were merged into). Without a
+    readable date, the same platform is enough."""
     email, digits, day = (email or "").strip().lower(), _digits(phone)[-9:], _parse_date(date or "")
+    days = {day, _swapped(day)} - {None} if day else set()
     for l in leads:
         same = (l.get("email") or "").strip().lower() == email if email else \
             len(digits) >= 7 and _digits(l.get("phone"))[-9:] == digits
-        if same and ((l.get("channel") or "") == channel or
-                     (l.get("merged_from") and day and _parse_date(l.get("lead_date") or "") == day)):
+        if not same:
+            continue
+        here = (l.get("channel") or "") == channel
+        if not days:
+            if here:
+                return True
+        elif (here or l.get("merged_from")) and _parse_date(l.get("lead_date") or "") in days:
             return True
     return False

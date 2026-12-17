@@ -218,12 +218,12 @@ def _lead_keys(l: dict) -> list[str]:
     return keys
 
 
-def _returning_submissions() -> dict[str, dict]:
+def _returning_submissions() -> dict[str, list[dict]]:
     """Forms sent again by someone the app already has. It merges them into that person's first lead,
-    so they never get a sheet row of their own. {first lead's email / phone: the newest such form}."""
+    so they never get a sheet row of their own. {first lead's email / phone: those forms, oldest first}."""
     leads = db.list_leads()
     by_id = {l["id"]: l for l in leads}
-    out: dict[str, dict] = {}
+    out: dict[str, list[dict]] = {}
     for l in sorted(leads, key=lambda x: x.get("id") or 0):
         if l.get("status") != "duplicate" or (l.get("id") or 0) <= config.PIPEDRIVE_AFTER_LEAD_ID:
             continue
@@ -234,8 +234,19 @@ def _returning_submissions() -> dict[str, dict]:
             first = by_id[first["merged_into"]]
         if first:
             for k in _lead_keys(first):
-                out[k] = l
+                out.setdefault(k, []).append(l)
     return out
+
+
+def _next_form(forms: list[dict], key: str) -> dict | None:
+    """The oldest form not dealt with yet, after the last one that was."""
+    pending = []
+    for f in forms:
+        if duplicates.state(duplicates.sub_id(f"lead{f['id']}", key)).get("done"):
+            pending = []
+        else:
+            pending.append(f)
+    return pending[0] if pending else None
 
 
 def _form_dates(*contacts: dict) -> list:
@@ -485,7 +496,8 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
     # A form sent again by this person (merged in the app, so it has no row of its own).
     sub = next((returning[k] for k in _lead_keys({"email": r.get("email"), "phone": r.get("number", "")})
                 if k in returning), None)
-    if sub and not duplicates.state(duplicates.sub_id(f"lead{sub['id']}", key)).get("done"):
+    sub = _next_form(sub, key) if sub else None
+    if sub:
         sday = _submitted_on(sub)
         deals, why = _existing(c, r, by_contact, fields, pipe_id)
         if deals and any(_predates(d, sday) for d in deals):
