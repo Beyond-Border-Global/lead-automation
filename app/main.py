@@ -1017,7 +1017,7 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
         if dedup else None
     known = returning.current_leads() if start is not None else []
     # Pick the rows to insert first, so the link repair runs only on those.
-    picked, taken = [], set()
+    picked, taken = [], {}
     for idx, row in enumerate(data_rows):
         def val(key: str, _row=row) -> str:
             cells = [_row[i].strip() for i in _indices(mapping, key) if 0 <= i < len(_row)]
@@ -1031,10 +1031,12 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
         chan_key = f"{(channel or '').lower()}|{key}"
         sub = ""
         if start is not None and idx > start:
-            sub = returning.sub_key(chan_key, val("date"))
-            if sub in seen or sub in taken or returning.already_in(known, val("email"), val("phone"), channel, val("date")):
+            # The nth form of this person, day and platform is new if the app holds fewer.
+            first = returning.sub_key(chan_key, val("date"))
+            n = taken[first] = taken.get(first, 0) + 1
+            sub = first if n == 1 else f"{first}#{n}"
+            if sub in seen or n <= returning.held(known, val("email"), val("phone"), channel, val("date")):
                 continue
-            taken.add(sub)
         elif dedup and (chan_key in seen or key in seen or legacy in seen):
             continue
         seen.add(chan_key)

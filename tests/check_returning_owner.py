@@ -45,3 +45,11 @@ n=lambda r: D._note_html(r,"16 Dec 2026",info,"AE notified: V","open","open","No
 ok("<b>Submitted via:</b> Website</p>" in n({"_platform":"Website","source":"Meta Ads"}),"note names the second form's platform, not the first's")
 ok("<b>Submitted via:</b> Meta Ads</p>" in n({"_platform":"Meta"}) and "<b>Submitted via:</b> WhatsApp</p>" in n({"source":"WhatsApp"}),"Meta wording; sheet row's Source as fallback")
 ok("Submitted via" not in n({}) and "Submitted via" not in n({"_platform":"Not provided"}),"unknown platform: no line")
+
+# no waiting period: a form the same day, or days after one already alerted, alerts again
+import datetime as d
+for k, dates in (("same-day", [d.date(2026,12,14), d.date(2026,12,14)]), ("next-day", [d.date(2026,12,13)])):
+    r5 = dict(r, _row=900 if k == "same-day" else 901, _dates=dates)
+    e5 = {"key": k, "notes": [], "actions": [], "name": "N"}
+    D.preview(C(), r5, e5, [deal(32884736, "Rocio H")], {}, "d", "x")
+    ok(e5["dup"]["quiet"] == "" and "Returning Leads" in e5["dup"]["notify"]["to"], k + " repeat alerts")

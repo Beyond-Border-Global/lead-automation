@@ -4,8 +4,8 @@ A sheet row used to be skipped whenever its email was on the "already seen"
 list, which includes the whole old backlog: a person who enquired months ago and
 filled a form again never came in. Rows below the handover row of their tab (the
 last one handled by hand, 8-9 Dec 2026) are now skipped only if the app already
-holds that entry: a form from the same person on another day is a new one, on the
-same platform too, so the AE hears about it.
+holds that entry: every further form is a new one, the same day and platform
+included, so the AE hears about each.
 """
 from __future__ import annotations
 
@@ -37,21 +37,22 @@ def sub_key(chan_key: str, date: str) -> str:
     return f"sub|{chan_key}|{(date or '').strip()}"
 
 
-def already_in(leads: list[dict], email: str, phone: str, channel: str, date: str) -> bool:
-    """Whether this entry is already one of `leads`: the same person, the same day,
-    on the same platform (or in a lead other entries were merged into). Without a
-    readable date, the same platform is enough."""
+_RANK = {"Meta": 0, "Website": 1, "WhatsApp": 2}     # as dedupe: a merged lead takes the higher one
+
+
+def held(leads: list[dict], email: str, phone: str, channel: str, date: str) -> int:
+    """How many forms of this person, this day and platform, are already among
+    `leads`. Without a readable date, any on that platform count."""
     email, digits, day = (email or "").strip().lower(), _digits(phone)[-9:], _parse_date(date or "")
     days = {day, _swapped(day)} - {None} if day else set()
+    here, merged_over = 0, False
     for l in leads:
         same = (l.get("email") or "").strip().lower() == email if email else \
             len(digits) >= 7 and _digits(l.get("phone"))[-9:] == digits
-        if not same:
+        if not same or (days and _parse_date(l.get("lead_date") or "") not in days):
             continue
-        here = (l.get("channel") or "") == channel
-        if not days:
-            if here:
-                return True
-        elif (here or l.get("merged_from")) and _parse_date(l.get("lead_date") or "") in days:
-            return True
-    return False
+        if (l.get("channel") or "") == channel:
+            here += 1
+        elif l.get("merged_from") and _RANK.get(channel, 9) > _RANK.get(l.get("channel") or "", 9):
+            merged_over = True          # merging may have replaced this platform on the lead
+    return here or int(merged_over)
