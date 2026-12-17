@@ -24,11 +24,11 @@ ok(R.start_index(rows,lambda r:r[0])==1 and R.start_index(rows[2:],lambda r:r[0]
 def L(i,e,ch,date,**k): return dict(id=i,email=e,channel=ch,lead_date=date,phone="",name="",status="review",pushed=0,linkedin="",**k)
 leads[:]=[L(1891,"pat@x.com","Website","8-Dec-2026"),L(2000,"in@x.com","Website","12-Dec-2026"),L(2001,"up@x.com","Website","12-Dec-2026",merged_from=[2002])]
 cur=R.current_leads()
-ok(not R.already_in(cur,"pat@x.com","","Website","11-Dec-2026"),"old pre-handover lead doesn't block a new form")
-ok(not R.already_in(cur,"lee@x.com","","WhatsApp","12/12/2026 22:11:08"),"unknown person comes in")
-ok(R.already_in(cur,"In@x.com","","Website","12-Dec-2026"),"same channel, same day already held: not pulled again")
-ok(R.already_in(cur,"up@x.com","","WhatsApp","12/12/2026 9:00:00"),"merged lead, same day: not pulled again")
-ok(not R.already_in(cur,"in@x.com","","WhatsApp","12/12/2026 9:00:00"),"another channel, not merged yet: comes in")
+ok(not R.held(cur,"pat@x.com","","Website","11-Dec-2026"),"old pre-handover lead doesn't block a new form")
+ok(not R.held(cur,"lee@x.com","","WhatsApp","12/12/2026 22:11:08"),"unknown person comes in")
+ok(R.held(cur,"In@x.com","","Website","12-Dec-2026"),"same channel, same day already held: not pulled again")
+ok(R.held(cur,"up@x.com","","WhatsApp","12/12/2026 9:00:00"),"merged lead, same day: not pulled again")
+ok(not R.held(cur,"in@x.com","","WhatsApp","12/12/2026 9:00:00"),"another channel, not merged yet: comes in")
 leads.append(L(2100,"pat@x.com","Website","11-Dec-2026")); leads[-1]["status"]="queued"
 D.check_new(2100)
 g={l["id"]:l for l in leads}

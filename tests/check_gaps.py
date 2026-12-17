@@ -41,8 +41,11 @@ pipeline.llm, pipeline.distribution = sys.modules["app.pipeline.llm"], sys.modul
 from app import queue_review, returning
 
 held = [{"id": 20, "email": "a@x.com", "phone": "", "channel": "Website", "lead_date": "11-Dec-2026"}]
-ok(returning.already_in(held, "a@x.com", "", "Website", "11-Dec-2026"), "the same form again is not taken in")
-ok(not returning.already_in(held, "a@x.com", "", "Website", "17-Dec-2026"), "a new form on the same platform is")
+ok(returning.held(held, "a@x.com", "", "Website", "11-Dec-2026") == 1, "one form held: only a second is taken in")
+ok(returning.held(held, "a@x.com", "", "Website", "17-Dec-2026") == 0, "a form on another day is taken in")
+merged = [{"id": 21, "email": "a@x.com", "channel": "Website", "lead_date": "11-Dec-2026", "merged_from": [22]}]
+ok(returning.held(merged, "a@x.com", "", "WhatsApp", "11-Dec-2026") == 1, "a platform merged away still counts")
+ok(returning.held(merged, "a@x.com", "", "Meta", "11-Dec-2026") == 0, "a higher platform does not")
 
 
 def review(answer, **lead):

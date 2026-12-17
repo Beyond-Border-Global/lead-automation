@@ -9,8 +9,8 @@ alert is never sent twice for the same submission):
   2. alert the deal's AE (Google Chat space, @ the AE's name + mailbox)  - stop if it fails
      (the owner has left the team -> the deal is reassigned to the next AE in the
      rotation and the alert says whose it was)
-     (forms at most 3 days apart are one enquiry: no alert and no reassigning, only steps
-     4-7. Otherwise the alert says how many days after the previous one the lead wrote)
+     (every repeat form alerts, however soon; the alert says how many days after the
+     previous one the lead wrote, when it was a day or more)
   3. Lost -> reopen it (Open stays as is; Won stays Won and is flagged)
   4. merge a duplicate deal made meanwhile INTO the original (the original keeps its id/owner)
   5. fill the person's EMPTY fields with the new answers (conflicts only go in the note)
@@ -41,34 +41,20 @@ def ae_for(owner_id) -> dict | None:
     return None
 
 
-_BUFFER_DAYS = 3        # forms this close together are one enquiry: no new alert
-
-
 # ---------- how long since their last enquiry ----------
 def gap(r: dict, deals: list[dict]) -> tuple[int | None, str]:
-    """(days between this enquiry and the one before it, the day this enquiry started).
-    Forms at most 3 days apart count as one enquiry. 0 = still the first one (no alert);
-    None = the dates aren't known (alert, without saying how long)."""
+    """(days between this enquiry and the one before it, this enquiry's day). 0 = same
+    day; None = not known. Only worded into the alert: it never holds one back."""
     now = r.get("_day")
-    before = set(r.get("_dates") or []) | {dt.datetime.fromtimestamp(d["added"], dt.timezone.utc).date()
-                                           for d in deals if d.get("added")}
-    before = {d for d in before if now and d < now}
-    if not before:
+    if not now:
         return None, ""
-    days = sorted(before | {now})
-    i = len(days) - 1
-    while i and (days[i] - days[i - 1]).days <= _BUFFER_DAYS:
-        i -= 1
-    return ((days[i] - days[i - 1]).days if i else 0), days[i].isoformat()
-
-
-def _quiet_reason(days: int | None, start: str, deal_id, sid: str) -> str:
-    if days == 0:
-        return f"filled the form again within {_BUFFER_DAYS} days: no alert"
-    if start and any(k != sid and v.get("notified") and v.get("deal_id") == deal_id and v.get("enquiry") == start
-                     for k, v in _all().items()):
-        return f"the AE was already alerted for a form in the last {_BUFFER_DAYS} days: no alert"
-    return ""
+    dates = list(r.get("_dates") or [])
+    if dates.count(now) > 1:
+        return 0, now.isoformat()
+    before = set(dates) | {dt.datetime.fromtimestamp(d["added"], dt.timezone.utc).date()
+                           for d in deals if d.get("added")}
+    before = {d for d in before if d < now}
+    return ((now - max(before)).days if before else None), now.isoformat()
 
 
 # ---------- an owner who has left ----------
@@ -235,12 +221,10 @@ def preview(c, r: dict, entry: dict, deals: list[dict], fields: dict, domain: st
     entry["title"] = orig.get("title") or entry.get("title", "")
     entry["owner"] = orig.get("owner_name") or entry.get("owner", "")
     days, start = gap(r, deals)
-    quiet = "" if st.get("notified") else _quiet_reason(days, start, orig["id"], sid)
     other = stranger(orig.get("owner_id"), orig.get("owner_name"))
     silent = bool(other or st.get("silent"))
-    if silent:
-        quiet = quiet or _NOT_AE
-    left = st.get("left") or ("" if quiet and not silent else departed(orig.get("owner_id"))) or other
+    quiet = _NOT_AE if silent else ""        # the only repeat form nobody is alerted about
+    left = st.get("left") or departed(orig.get("owner_id")) or other
     ae = _new_owner(r, st, record=False) if left else ae_for(orig.get("owner_id"))
     if left and ae:
         entry["owner"] = ae["name"]
@@ -356,12 +340,10 @@ def execute(c, r: dict, entry: dict, deals: list[dict], fields: dict, links: dic
             raise DupError(f"Deal #{orig['id']} was deleted in Pipedrive.")
         owner_id = _owner(deal)
         days, start = gap(r, deals)
-        quiet = "" if st.get("notified") else _quiet_reason(days, start, orig["id"], sid)
         other = stranger(owner_id, orig.get("owner_name"))
         silent = bool(other or st.get("silent"))
-        if silent:
-            quiet = quiet or _NOT_AE
-        left = st.get("left") or ("" if quiet and not silent else departed(owner_id)) or other
+        quiet = _NOT_AE if silent else ""
+        left = st.get("left") or departed(owner_id) or other
         ae = _new_owner(r, st, record=True) if left else ae_for(owner_id)
         if left and ae:
             st["left"], st["new_ae"], owner_id = left, ae["name"], ae["id"]

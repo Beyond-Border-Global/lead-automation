@@ -458,6 +458,15 @@ def _predates(deal: dict, day) -> bool:
     return deal["added"] < dt.datetime.combine(day, dt.time.min, dt.timezone.utc).timestamp()
 
 
+def _came_after(deal: dict, form: dict, day) -> bool:
+    """A repeat form sent after the lead had this deal: on a later day, or the same day
+    and taken in after the deal was made."""
+    if _predates(deal, day):
+        return True
+    made = dt.datetime.fromtimestamp(deal["added"], dt.timezone.utc).date()
+    return made == day and (form.get("created_at") or 0) > deal["added"]
+
+
 def _existing(c: Client, r: dict, by_contact: dict, fields: dict, pipe_id: int) -> tuple[list[dict], str]:
     """Every deal of this lead in the pipeline: by email, else phone, else LinkedIn profile.
     A name alone never matches. Read-only."""
@@ -500,7 +509,7 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
     if sub:
         sday = _submitted_on(sub)
         deals, why = _existing(c, r, by_contact, fields, pipe_id)
-        if deals and any(_predates(d, sday) for d in deals):
+        if deals and any(_came_after(d, sub, sday) for d in deals):
             again = dict(r, _sub=f"lead{sub['id']}", message=sub.get("message") or "",
                          email=sub.get("email") or r.get("email", ""), number=sub.get("phone") or r.get("number", ""))
             again["_day"] = sday
