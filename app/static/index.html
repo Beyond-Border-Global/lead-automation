@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LeadSearch</title>
   <link rel="icon" type="image/png" href="/static/logo.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=41" />
+  <link rel="stylesheet" href="/static/styles.css?v=42" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -221,8 +221,8 @@
             <span class="subtle" id="lfShown"></span>
           </div>
           <div class="panel view">
-            <table class="leads">
-              <thead><tr><th>Found</th><th>Lead</th><th>What was in the sheet</th><th>Profile found</th><th>Status</th></tr></thead>
+            <table class="leads lf-table">
+              <thead><tr><th>Found</th><th>Lead</th><th>LinkedIn the agent found</th><th>What was in the sheet</th><th>Status</th></tr></thead>
               <tbody id="lfRows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
             </table>
           </div>
@@ -375,6 +375,6 @@
   <div id="drawer" class="drawer">
     <div class="drawer-panel"><button class="drawer-close" id="drawerClose">✕</button><div id="drawerBody"></div></div>
   </div>
-  <script src="/static/app.js?v=79"></script>
+  <script src="/static/app.js?v=80"></script>
 </body>
 </html>

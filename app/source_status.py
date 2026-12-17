@@ -5,12 +5,13 @@
 - The AE moves it to "Unqualified": the row gets "Dead lead" (on Meta Leads the
   dropdown has "Not qualified" instead, so that is what is written there).
 
-The deal is found in Pipedrive by the lead's email / phone, so deals made by hand
-count too. Marking starts below one row on each tab (_AFTER, the team's choice of
-14 Dec 2026): that row and everything above it is left as it is.
-
-Every row the person has below the start row is marked (someone who sent three
-forms has three rows), and rows they add later get it at the next hourly pass.
+The sheet leads the way: every row below the start row on the three lead tabs is
+looked up in Pipedrive by its email and phone, and by every other email / phone
+known to be the same person (their other forms, merged duplicates, the app's own
+links). So each repeat form and re-engagement is marked, however often, on
+whichever tab it arrives; deals made by hand count too. Marking starts below one
+row on each tab (_AFTER, the team's choice of 14 Dec 2026). Deals are checked
+every minute and the rows at least every 10 minutes.
 
 A cell is written when it is empty or still holds what LeadSearch wrote itself
 (so "In Progress" becomes "Dead lead" when the deal is moved); anything else the
@@ -22,6 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 import time
 
 from gspread.utils import rowcol_to_a1
@@ -41,7 +43,9 @@ TABS = ("Website Leads", "WA Chatbot lead form", "Meta Leads")
 # (hashed: no lead details in the code), so it is found even if rows move.
 _AFTER = {"Website Leads": "4fd67b4ad65b967d", "WA Chatbot lead form": "24e2f9322a05159f", "Meta Leads": "da0f54c4f514b046"}
 _FULL_EVERY = 3600               # a scan of every deal; in between only the changed ones
-_last = {"full": 0.0, "check": 0.0, "error": ""}
+_ROWS_EVERY = 600                # the sheet rows are looked at again for new forms
+_last = {"full": 0.0, "check": 0.0, "rows": 0.0, "error": ""}
+_deals: dict[int, dict] = {}     # deal id -> the few fields needed, kept between checks
 # Marked on the first run (14 Dec 2026), before the history was kept: lead, tab, cell, deal.
 _FIRST_AT = 1797234300
 _FIRST_RUN = [("W", 2009, 5118, 5997), ("M", 1969, 3467, 7364), ("W", 1954, 5084, 7351), ("M", 1949, 3464, 7344),
@@ -94,27 +98,8 @@ def _start_row(t: dict) -> int | None:
     return None
 
 
-def _rows_of(t: dict, lead: dict) -> list[int]:
-    """Every row of the tab with this person's email or phone."""
-    email = (lead.get("email") or "").strip().lower()
-    phone = _digits(lead.get("phone"))[-9:]
-    out = []
-    for i, r in enumerate(t["values"][1:], start=1):
-        cell = lambda c: r[c].strip() if c is not None and c < len(r) else ""
-        if (email and cell(t["ec"]).lower() == email) or (len(phone) >= 7 and _digits(cell(t["pc"]))[-9:] == phone):
-            out.append(i)
-    return out
-
-
-def _keys(lead: dict) -> set[str]:
-    out = {(lead.get("email") or "").strip().lower()}
-    if len(_digits(lead.get("phone"))) >= 7:
-        out.add("phone:" + _digits(lead["phone"]))
-    return out - {""}
-
-
-def _scan(c, since: str | None) -> tuple[dict, dict]:
-    """The pipeline's deals as ({email / "phone:digits": [deal]}, {deal id: deal}).
+def _scan(c, since: str | None) -> dict[int, dict]:
+    """The pipeline's deals as {deal id: deal}, each with its person's "keys".
     kind = "In Progress" (First Outreach up to Deal Won), "Dead lead" (Unqualified)
     or None. since (a Pipedrive "YYYY-MM-DD HH:MM:SS" UTC time): only deals changed
     from then on."""
@@ -131,7 +116,7 @@ def _scan(c, since: str | None) -> tuple[dict, dict]:
     params = {"status": "all_not_deleted", "limit": pipedrive.DEALS_PAGE}
     if since:
         params["sort"] = "update_time DESC"
-    by_key, by_id = {}, {}
+    found = {}
     for d in c.iter_paged("/deals", **params):
         upd = str(d.get("update_time") or d.get("add_time") or "")
         if since and (upd or "9") < since:
@@ -147,35 +132,106 @@ def _scan(c, since: str | None) -> tuple[dict, dict]:
         deal = {"id": d["id"], "title": d.get("title"), "owner_name": d.get("owner_name"),
                 "person_name": d.get("person_name"), "kind": kind, "ts": upd,
                 "stage": names.get(d.get("stage_id"), "Won" if d.get("status") == "won" else "")}
-        by_id[d["id"]] = deal
-        keys = [e["value"].strip().lower() for e in p.get("email") or [] if e.get("value")]
-        keys += ["phone:" + _digits(ph["value"]) for ph in p.get("phone") or [] if len(_digits(ph.get("value"))) >= 7]
-        for k in keys:
-            by_key.setdefault(k, []).append(deal)
-    return by_key, by_id
+        deal["keys"] = [k for k in (_email_key(e.get("value")) for e in p.get("email") or []) if k]
+        deal["keys"] += [k for k in (_phone_key(ph.get("value")) for ph in p.get("phone") or []) if k]
+        found[d["id"]] = deal
+    return found
 
 
-def _deal_of(lead: dict, links: dict, by_key: dict, by_id: dict) -> dict | None:
-    """The lead's deal: the newest of its person's deals (matched by email / phone
-    in Pipedrive) and the deal this app linked it to."""
-    found = [d for k in _keys(lead) for d in by_key.get(k, [])]
-    found += [by_id[links[k]["deal_id"]] for k in _keys(lead)
-              if isinstance(links.get(k), dict) and links[k].get("deal_id") in by_id]
-    return max(found, key=lambda d: d["ts"]) if found else None
+def _email_key(value) -> str:
+    return str(value or "").strip().lower()
+
+
+def _phone_key(value) -> str:
+    d = _digits(value)
+    return "phone:" + d[-9:] if len(d) >= 9 else ""
+
+
+class _People:
+    """Which emails and phones belong to one person."""
+
+    def __init__(self):
+        self.up: dict[str, str] = {}
+        self.shared: set[str] = set()      # numbers typed with many emails: not used
+
+    def of(self, k: str) -> str:
+        while self.up.get(k, k) != k:
+            self.up[k] = self.up.get(self.up[k], self.up[k])
+            k = self.up[k]
+        return k
+
+    def same(self, keys) -> None:
+        keys = [k for k in keys if k]
+        for k in keys[1:]:
+            a, b = self.of(keys[0]), self.of(k)
+            if a != b:
+                self.up[b] = a
+
+
+_NO_LINKEDIN = "Lead didnt find linkedin"
+
+
+def _li_key(value) -> str:
+    m = re.search(r"linkedin\.com/in/([^/?#\s]+)", str(value or "").lower())
+    return "li:" + m.group(1) if m else ""
+
+
+def _lead_contacts(lead: dict) -> list[str]:
+    return [k for k in (_email_key(lead.get("email")), _phone_key(lead.get("phone")),
+                        _li_key(lead.get("link_raw"))) if k]
+
+
+def _row_values(t: dict, i: int) -> tuple:
+    r = t["values"][i]
+    cell = lambda c: r[c].strip() if c is not None and c < len(r) else ""
+    return cell, [k for k in (_email_key(cell(t["ec"])), _phone_key(cell(t["pc"])), _li_key(cell(t.get("lc")))) if k]
+
+
+def _people(leads: list[dict], links: dict, tabs: list[dict]) -> _People:
+    people = _People()
+    by_id = {l["id"]: l for l in leads}
+    pairs = [_lead_contacts(l) for l in leads]
+    pairs += [_row_values(t, i)[1] for t in tabs for i in range(1, len(t["values"]))]
+    # A number or profile typed with many different emails ("1234567890") ties nobody together.
+    emails: dict[str, set] = {}
+    for keys in pairs:
+        for k in keys[1:]:
+            if not keys[0].startswith(("phone:", "li:")):
+                emails.setdefault(k, set()).add(keys[0])
+    people.shared = shared = {p for p, e in emails.items() if len(e) > 3}
+    for keys in pairs:
+        people.same([k for k in keys if k not in shared])
+    for l in leads:                                    # merged duplicates are the same person
+        other = by_id.get(l.get("merged_into"))
+        if other:
+            people.same(_lead_contacts(l)[:1] + _lead_contacts(other)[:1])
+    for d in _deals.values():
+        people.same([k for k in d["keys"] if k not in shared])
+    for k, v in links.items():
+        deal = _deals.get(v.get("deal_id")) if isinstance(v, dict) else None
+        if deal and deal["keys"]:
+            key = _phone_key(k) if k.startswith("phone:") else _email_key(k)
+            people.same([deal["keys"][0], key])
+    return people
 
 
 def mark_qualified(live: bool = True) -> dict:
-    """Write the status for leads whose deal changed. live=False only plans
-    (over every deal)."""
-    out = {"marked": 0, "not_found": 0, "plan": []}
+    """Write the status on every row whose person's deal calls for one.
+    live=False only plans (over every deal)."""
+    out = {"marked": 0, "plan": []}
     if not config.GOOGLE_SOURCE_SHEET_ID or not config.PIPEDRIVE_API_TOKEN or config.HOLD_SOURCE_WRITES:
         return out
     now = time.time()
-    full = not live or now - _last["full"] >= _FULL_EVERY
+    full = not live or not _deals or now - _last["full"] >= _FULL_EVERY
     since = None if full else dt.datetime.utcfromtimestamp(_last["check"] - 180).strftime("%Y-%m-%d %H:%M:%S")
     with pipedrive._deals_lock:          # one deal listing at a time: two at once doubled the memory
-        by_key, by_id = _scan(pipedrive.Client(write=False), since)
-    if not by_id and not full:           # nothing changed: don't load every lead for nothing
+        found = _scan(pipedrive.Client(write=False), since)
+    changed = any((_deals.get(i) or {}).get("kind") != d["kind"] or (_deals.get(i) or {}).get("keys") != d["keys"]
+                  for i, d in found.items())
+    if full:
+        _deals.clear()
+    _deals.update(found)
+    if not full and not changed and now - _last["rows"] < _ROWS_EVERY:
         _last["check"] = now
         return out
     links, state = pipedrive._links(), _state()
@@ -183,92 +239,84 @@ def mark_qualified(live: bool = True) -> dict:
     hist = history()
     if live and full and db.meta_get("src_q_backfilled") != "1":
         by_lead = {l["id"]: l for l in leads}
-        _remember([_entry(by_lead[i], by_id.get(deal) or {"id": deal}, TABS[0] if t == "W" else TABS[2],
+        _remember([_entry(by_lead[i], _deals.get(deal) or {"id": deal}, TABS[0] if t == "W" else TABS[2],
                           ("N" if t == "W" else "T") + str(row), _FIRST_AT)
                    for t, i, row, deal in _FIRST_RUN if i in by_lead])
         db.meta_set("src_q_backfilled", "1")
         hist = history()
-    last = {}                                          # lead -> what we wrote last
+    wrote = {}                                         # email -> what we wrote for them last
     for e in hist:
-        last.setdefault(e["lead"], e.get("status") or STATUS)
-    people = {}                                        # one entry per person: (app lead, its deal)
-    for l in sorted(leads, key=lambda l: l.get("id") or 0):
-        if (l.get("id") or 0) <= config.PIPEDRIVE_AFTER_LEAD_ID or l.get("status") == "rejected":
+        wrote.setdefault(_email_key(e.get("email")), e.get("status") or STATUS)
+    lead_ids = {_email_key(l.get("email")): l["id"] for l in sorted(leads, key=lambda l: l.get("id") or 0)}
+
+    sh = sheets._client().open_by_key(config.GOOGLE_SOURCE_SHEET_ID)
+    tabs = []
+    for title in TABS:
+        ws = sh.worksheet(title)
+        values = ws.get_all_values()
+        header = [_hkey(h) for h in (values[0] if values else [])]
+        col = lambda names, _h=header: next((_h.index(n) for n in names if n in _h), None)
+        t = {"title": title, "values": values, "ws": ws, "sc": col(("lead status",)),
+             "dc": col(("date of lead", "date od lead", "timestamp")),
+             "ec": col(("email",)), "pc": col(("number",)), "nc": col(("name",)), "cells": [],
+             "tc": col(("time of lead (hongkong time)", "time of lead")),
+             "lc": col(("linkedin profile url", "linkedin id", "linkedin profile"))}
+        # An unfilled chatbot variable in the LinkedIn cell reads as junk: say so plainly.
+        if t["lc"] is not None:
+            for i, r in enumerate(values[1:], start=1):
+                if t["lc"] < len(r) and r[t["lc"]].strip().startswith("{{"):
+                    t["cells"].append({"range": rowcol_to_a1(i + 1, t["lc"] + 1), "values": [[_NO_LINKEDIN]]})
+                    r[t["lc"]] = _NO_LINKEDIN
+        if t["sc"] is None or (t["ec"] is None and t["pc"] is None):
             continue
-        deal = _deal_of(l, links, by_key, by_id)
-        if not deal or not deal["kind"]:
-            continue
-        done = state.get(str(l["id"]))
-        # Every hour everyone is looked at again, for rows added since; in between
-        # only those whose deal changed status.
-        if not full and (last.get(l["id"]) == deal["kind"] or done == deal["kind"]
-                         or (done == 1 and deal["kind"] == STATUS)):
-            continue
-        who = (l.get("email") or "").strip().lower() or "phone:" + _digits(l.get("phone"))[-9:]
-        people[who] = (l, deal)                        # the newest record of that person
-    pending = list(people.values())
+        t["after"] = _start_row(t)
+        if t["after"] is None:                         # never guess where to start
+            out.setdefault("no_start_row", []).append(title)
+        tabs.append(t)
+
+    people = _people(leads, links, tabs)
+    theirs: dict[str, dict] = {}                       # person -> their newest deal
+    for d in _deals.values():
+        for who in {people.of(k) for k in d["keys"] if k not in people.shared}:
+            if who not in theirs or d["ts"] > theirs[who]["ts"]:
+                theirs[who] = d
+
     handled = state.get("rows") or {}                  # row -> the status dealt with there
     state["rows"] = handled
     done_entries = []
-    if pending:
-        sh = sheets._client().open_by_key(config.GOOGLE_SOURCE_SHEET_ID)
-        tabs = []
-        for title in TABS:
-            ws = sh.worksheet(title)
-            values = ws.get_all_values()
-            header = [_hkey(h) for h in (values[0] if values else [])]
-            col = lambda names, _h=header: next((_h.index(n) for n in names if n in _h), None)
-            t = {"title": title, "ws": ws, "values": values, "sc": col(("lead status",)),
-                 "dc": col(("date of lead", "date od lead", "timestamp")),
-                 "ec": col(("email",)), "pc": col(("number",)), "cells": [],
-                 "tc": col(("time of lead (hongkong time)", "time of lead"))}
-            if t["sc"] is None or (t["ec"] is None and t["pc"] is None):
+    for t in tabs:
+        for i in range(len(t["values"]) if t["after"] is None else t["after"] + 1, len(t["values"])):
+            cell, keys = _row_values(t, i)
+            found_deals = [theirs[w] for w in {people.of(k) for k in keys if k not in people.shared} if w in theirs]
+            deal = max(found_deals, key=lambda d: d["ts"]) if found_deals else None
+            if not deal or not deal["kind"]:
                 continue
-            t["after"] = _start_row(t)
-            if t["after"] is None:                     # never guess where to start
-                out.setdefault("no_start_row", []).append(title)
-            tabs.append(t)
-
-        for l, deal in pending:
-            rows = [(t, i) for t in tabs for i in _rows_of(t, l)]
-            if not rows:
-                out["not_found"] += 1
-                continue
-            if any(t["after"] is None for t, _ in rows):
-                continue                               # tried again once the start row is found
-            kind = deal["kind"]
-            for t, row in rows:
-                if row <= t["after"]:
-                    continue                           # from before marking started
-                sc, r = t["sc"], t["values"][row]
-                cell = lambda c, _r=r: _r[c].strip() if c is not None and c < len(_r) else ""
-                key = t["title"] + "|" + _row_id(cell(t["ec"]) or cell(t["pc"]),
-                                                 cell(t["dc"]) + " " + cell(t["tc"]))
-                if handled.get(key) == kind:
-                    continue                           # done; a cell the team changed since stays
-                before = handled.get(key) or last.get(l["id"])
-                cur, text = cell(sc), _label(kind, t["title"])
-                if cur != text.strip() and (not cur or (before and cur == _label(before, t["title"]).strip())):
-                    a1 = rowcol_to_a1(row + 1, sc + 1)
-                    t["cells"].append({"range": a1, "values": [[text]]})
-                    out["plan"].append({"tab": t["title"], "cell": a1, "lead": l["id"], "deal_id": deal["id"],
-                                        "status": kind})
-                    done_entries.append(_entry(l, deal, t["title"], a1, now))
-                    r += [""] * (sc + 1 - len(r))
-                    r[sc] = text
-                handled[key] = kind
-            state[str(l["id"])] = kind
-        for t in tabs:
-            if t["cells"] and live:
-                t["ws"].batch_update(t["cells"], value_input_option="USER_ENTERED")
+            kind, sc = deal["kind"], t["sc"]
+            key = t["title"] + "|" + _row_id(cell(t["ec"]) or cell(t["pc"]),
+                                             cell(t["dc"]) + " " + cell(t["tc"]))
+            if handled.get(key) == kind:
+                continue                               # done; a cell the team changed since stays
+            email = _email_key(cell(t["ec"]))
+            before = handled.get(key) or wrote.get(email)
+            cur, text = cell(sc), _label(kind, t["title"])
+            if cur != text.strip() and (not cur or (before and cur == _label(before, t["title"]).strip())):
+                a1 = rowcol_to_a1(i + 1, sc + 1)
+                t["cells"].append({"range": a1, "values": [[text]]})
+                out["plan"].append({"tab": t["title"], "cell": a1, "lead": lead_ids.get(email), "deal_id": deal["id"],
+                                    "status": kind})
+                done_entries.append(_entry({"id": lead_ids.get(email), "name": cell(t["nc"]), "email": email},
+                                           deal, t["title"], a1, now))
+            handled[key] = kind
+        if t["cells"] and live:
+            t["ws"].batch_update(t["cells"], value_input_option="USER_ENTERED")
     out["marked"] = len(out["plan"])
     if live:
         db.meta_set("src_qualified", json.dumps(state))
         _remember(done_entries)
-        _last["check"] = now
+        _last["check"] = _last["rows"] = now
         if "no_start_row" in out:
             _last["error"] = "start row not found on " + ", ".join(out["no_start_row"])
-        elif full:
+        else:
             _last["error"] = ""
         if full:
             _last["full"] = now

@@ -164,3 +164,7 @@ holding the SQLite database, so leads and history survive deploys.
 | `app/dedupe.py` | Duplicate detection and merging |
 | `app/health.py`, `app/server_status.py`, `app/notify.py` | Services page checks and Google Chat alerts |
 | `app/static/` | Dashboard (plain HTML/JS + Chart.js) |
+
+## Checks
+
+`python tests/run.py` runs the checks in `tests/` (stand-in data, no live services). GitHub runs them on every pull request.

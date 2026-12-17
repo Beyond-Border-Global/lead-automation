@@ -634,6 +634,8 @@ def _insert_row(val, channel: str = "", link: str = "", origin: str = "") -> boo
     if not any(val(k) for k in ("name", "company", "email", "phone", "message")):
         return False
     raw_link = val("linkedin")
+    if raw_link.startswith("{{"):                       # an unfilled chatbot variable
+        raw_link = link = ""
     info = classify_linkedin(link or raw_link, val("message"))
     row_channel = val("channel")
     lead_id = db.insert_lead(
@@ -1016,13 +1018,15 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
         # on ANOTHER channel comes in and is merged/flagged by dedupe. Plain keys
         # (the baselined backlog, older ingests) still count as seen.
         chan_key = f"{(channel or '').lower()}|{key}"
+        sub = ""
         if start is not None and idx > start:
-            if chan_key in taken or returning.already_in(known, val("email"), val("phone"), channel, val("date")):
+            sub = returning.sub_key(chan_key, val("date"))
+            if sub in seen or sub in taken or returning.already_in(known, val("email"), val("phone"), channel, val("date")):
                 continue
+            taken.add(sub)
         elif dedup and (chan_key in seen or key in seen or legacy in seen):
             continue
         seen.add(chan_key)
-        taken.add(chan_key)
         if idx <= skip_upto:
             too_old.append(chan_key)        # before the distribution start: seen, never processed
             continue
@@ -1031,16 +1035,16 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
             if d and d < from_day:
                 too_old.append(chan_key)
                 continue
-        picked.append((val, chan_key))
+        picked.append((val, chan_key, sub))
         if limit and len(picked) >= limit:
             break
 
-    links = _repair_links([val("linkedin") for val, _ in picked])
+    links = _repair_links([val("linkedin") for val, _, _ in picked])
     count, new_keys = 0, []
-    for i, (val, key) in enumerate(picked):
+    for i, (val, key, sub) in enumerate(picked):
         if _insert_row(val, channel=channel, link=links.get(i, ""), origin=origin):
             count += 1
-            new_keys.append(key)
+            new_keys += [key, sub]
     if new_keys or too_old:
         db.mark_seen(new_keys + too_old)
     return count, mapping

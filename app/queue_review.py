@@ -1,7 +1,11 @@
 """Review-queue agent: reads every lead in review and leaves its suggestion
 for the person who decides (the team wants maximum human review).
 
-It changes a lead itself in one case only: the lead is plainly spam, a scam or
+With automatic deals on (PIPEDRIVE_AUTO_WRITE), a lead received since the
+handover that isn't gibberish is also accepted, so it gets its deal; a LinkedIn
+it isn't sure of is dropped rather than sent to Pipedrive.
+
+Otherwise it changes a lead itself in one case only: the lead is plainly spam, a scam or
 a test (random letters, keyboard mashing, "test test", a sales pitch or SEO /
 guest-post offer instead of someone asking about a visa). Those are rejected.
 
@@ -23,7 +27,7 @@ import threading
 import time
 
 from . import config, db
-from .pipeline import llm
+from .pipeline import distribution, llm
 
 _RULES_FILE = pathlib.Path(__file__).with_name("review_rules.md")
 _lock = threading.Lock()
@@ -145,7 +149,9 @@ def run(live: bool = True, only_new: bool = True) -> dict:
         done = _meta("rq_done", {})
         log = _meta("rq_log", [])
         for lead in db.list_leads("review"):
-            if only_new and done.get(str(lead["id"])) == h:
+            auto = config.PIPEDRIVE_AUTO_WRITE and lead["id"] > config.PIPEDRIVE_AFTER_LEAD_ID
+            note = lead.get("agent_note") or {}
+            if only_new and done.get(str(lead["id"])) == h and not (auto and "spam" not in note):
                 continue
             lead = db.get_lead(lead["id"]) or lead          # with candidates
             d = judge(lead)
@@ -157,11 +163,23 @@ def run(live: bool = True, only_new: bool = True) -> dict:
                                    **({} if lead.get("pushed") else {"owner": None}))
                 elif d.get("verdict"):
                     db.update_lead(lead["id"], agent_note={"suggest": d["suggest"], "reason": d["reason"],
+                                                           "spam": d["spam"],
                                                            "confidence": d["confidence"], "at": time.time()})
+                    if auto and not d["spam"]:
+                        sure = d["suggest"] == "accept"
+                        db.update_lead(lead["id"], status="accepted",
+                                       owner=lead.get("owner") or distribution.assign_owner(lead),
+                                       reasoning="Accepted automatically so it gets a deal (not gibberish). "
+                                                 + (lead.get("reasoning") or ""),
+                                       **({} if sure else {"chosen": None}))
+                        out["accepted"] += 1
                 if d.get("verdict"):                  # no answer: try again next cycle
                     done[str(lead["id"])] = h
                 log.insert(0, {"at": time.time(), "lead": lead["id"], "name": lead.get("name"), **d})
-            out["rejected" if d["action"] == "reject" else "left"] += 1
+            if d["action"] == "reject":
+                out["rejected"] += 1
+            elif not (auto and d.get("verdict") and not d.get("spam")):
+                out["left"] += 1
         if live:
             db.meta_set("rq_done", json.dumps(done))
             db.meta_set("rq_log", json.dumps(log[:2000]))
