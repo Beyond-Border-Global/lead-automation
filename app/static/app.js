@@ -427,13 +427,13 @@ function renderAutomation(a) {
   const pipe = a.pipe_hold
     ? `<button class="auto-btn locked" disabled title="Locked: Pipedrive writes are on hold (HOLD_GTM_PIPEDRIVE). No deals are created and the ${esc((a.pipe_times || []).join(" / "))} runs don't happen.">🔒 Pipe</button>`
     : a.pipe_paused
-    ? `<button class="auto-btn" data-target="pipe" data-pause="0" title="Every day at ${esc((a.pipe_times || []).join(" and "))}: push leads to the sheet and create the Pipedrive deals of the new ones (links/updates stay manual)">▶ Pipe</button>`
+    ? `<button class="auto-btn" data-target="pipe" data-pause="0" title="Create Pipedrive deals for new leads on their own (links, updates and returning leads stay manual)">▶ Pipe</button>`
     : `<button class="auto-btn on" data-target="pipe" data-pause="1" title="Stop creating Pipedrive deals automatically">⏸ Pipe</button>`;
   const part = (label, paused) => `${label} <b class="${paused ? "st-off" : "st-on"}">${paused ? "paused" : "on"}</b>`;
   const title = both ? "<b>Automation paused</b>" : !a.paused && !a.push_paused ? "<b>Automation on</b>" : "<b>Automation partly on</b>";
   const when = both ? (a.running ? " · finishing the current cycle…" : "") : ` · every ${min} min · <span id="autoNext">${a.running ? "running now…" : ""}</span>`;
-  setHTML(el, `${toggle("pull", a.paused)}${toggle("push", a.push_paused)}<span class="auto-dot ${both ? "paused" : "on"}"></span>${title}${when}` +
-    `<span class="sub">${part("pull", a.paused)} · ${part("push to sheet", a.push_paused)}${a.push_paused ? " — use ↑ Push" : ""}</span>` +
+  setHTML(el, `${toggle("pull", a.paused)}${toggle("push", a.push_paused)}${pipe}<span class="auto-dot ${both ? "paused" : "on"}"></span>${title}${when}` +
+    `<span class="sub">${part("pull", a.paused)} · ${part("push to sheet", a.push_paused)} · ${part("new deals", a.pipe_paused || a.pipe_hold)}${a.push_paused ? " — use ↑ Push" : ""}</span>` +
     `<span class="sub">${esc(_lastRunText(a.last))}</span>${disk}`);
   tickAutomation();
 }
