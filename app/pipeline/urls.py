@@ -23,6 +23,25 @@ def _is_tracking(key: str) -> bool:
     return k.startswith("utm_") or k in _TRACKING
 
 
+# Words people put in the LinkedIn box instead of a username.
+_NOT_A_HANDLE = {"none", "nope", "nothing", "linkedin", "linkdin", "linkedn", "linkin", "sorry", "test", "testing",
+                 "yes", "will", "later", "facebook", "instagram", "whatsapp", "private", "unknown", "noprofile",
+                 "nolinkedin", "notavailable", "nil", "null", "hello"}
+
+
+def handle_url(text: str) -> str:
+    """The profile address for a bare LinkedIn username ("Ericksonh", "@jane-doe",
+    "in/jane"); '' if the text isn't one. It is only a guess: the caller must check the
+    profile is this lead's before using it."""
+    h = (text or "").strip().rstrip("/")
+    h = re.sub(r"^(?:@|/?in/)", "", h, flags=re.I)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{3,99}", h) or not re.search(r"[A-Za-z]{2}", h):
+        return ""
+    if re.sub(r"[_-]", "", h).lower() in _NOT_A_HANDLE:
+        return ""
+    return canonical_linkedin(f"https://www.linkedin.com/in/{h}")
+
+
 def canonical_url(url: str) -> str:
     """Normalize a profile URL; '' if it isn't a usable URL at all."""
     u = (url or "").strip().strip(_TRIM)
