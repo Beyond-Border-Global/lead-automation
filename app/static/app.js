@@ -932,7 +932,7 @@ let _lf = [];
 function lfRender() {
   const shown = _lf.filter((e) => dayMatches(_tsDay(e.at), _lfF));
   $("#lfShown").textContent = `${shown.length} profile${shown.length === 1 ? "" : "s"}`;
-  setHTML($("#lfRows"), shown.map((e) => `<tr><td>${new Date(e.at * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</td><td><b>${esc(e.name)}</b><div class="subtle">${esc(e.email)}${e.channel ? " · " + esc(e.channel) : ""}</div></td><td>${e.typed ? esc(e.typed.slice(0, 120)) : '<span class="subtle">(blank)</span>'}</td><td>${_liLink(e.url)}</td><td><span class="pd-tag">${e.confirmed ? "Confirmed" : "Needs review"}</span></td></tr>`).join("")
+  setHTML($("#lfRows"), shown.map((e) => `<tr><td>${new Date(e.at * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</td><td><b>${esc(e.name)}</b><div class="subtle">${esc(e.email)}${e.channel ? " · " + esc(e.channel) : ""}</div></td><td><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</a></td><td>${e.typed ? esc(e.typed.slice(0, 120)) : '<span class="subtle">(blank)</span>'}</td><td><span class="pd-tag">${e.confirmed ? "Confirmed" : "Needs review"}</span></td></tr>`).join("")
     || `<tr><td colspan="5" class="empty">${_lfF.when === "all" ? "No profiles found yet." : "No profiles found on this date."}</td></tr>`);
 }
 async function lfLoad() {
