@@ -138,6 +138,16 @@ def same_person(lead: dict, raw: dict) -> dict:
     return {"same": same, "via": "llm", "reason": j["reason"], "confidence": j["confidence"]}
 
 
+def _takes(verdict: dict, typed_username: bool) -> bool:
+    """Whether the profile behind what the lead typed is used. A full link must be
+    judged theirs. A bare username is nearly always the lead's own (team's call,
+    17 Dec 2026), so it is used unless the profile is judged to be someone else's."""
+    if verdict["same"] is True:
+        return True
+    return typed_username and verdict["same"] == "unsure" \
+        and not (verdict.get("reason") or "").startswith("LLM check failed")
+
+
 def _cache_on_candidate(candidates: list[dict], chosen: dict, summary: dict | None) -> None:
     """Remember a real verdict (and the scraped person) on the matching candidate,
     so switching back to this profile later restores it without re-screening.
@@ -243,8 +253,10 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
         provided = _canon((lead.get("linkedin") or "").strip())
         # Just the username ("Ericksonh"): try it as their profile. It goes through the
         # same check as a full link, so someone else's page is never used.
+        typed_username = False
         if not provided.startswith("http"):
-            provided = handle_url(lead.get("link_raw")) or provided
+            guess = handle_url(lead.get("link_raw"))
+            provided, typed_username = guess or provided, bool(guess)
         provided_raw, provided_note = None, ""
         if provided.startswith("http") and is_linkedin(provided):
             _set_stage(lead_id, "checking LinkedIn")
@@ -259,9 +271,12 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
                     provided_note = (f"The LinkedIn URL the lead typed in ({provided}) belongs to "
                                      f"{who or 'someone else'}, so the lead was searched for. ")
                     provided_raw = None
-                elif verdict["same"] is not True:  # unsure
+                elif not _takes(verdict, typed_username):  # unsure
                     provided_note = (f"The LinkedIn URL the lead typed in ({provided}) may not be "
                                      f"theirs (it's {who or 'unnamed'}), so the lead was searched for. ")
+        provided_why = ("The lead typed their LinkedIn username; nothing says the profile is anyone else's."
+                        if typed_username else
+                        "LinkedIn URL provided by the lead — checked: the profile exists and is the lead's own.")
         if provided_raw and not provided_note:
             chosen = {"url": provided, "source_type": "linkedin (provided)", "person": {}}
             screen_summary = _screen_lead(lead_id, chosen, raw=provided_raw)
@@ -287,7 +302,7 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
                 lead_id, status="accepted", stage="done", confidence=None,
                 candidates=candidates,
                 chosen=chosen, screening=screen_summary, screened=1, owner=owner,
-                reasoning="LinkedIn URL provided by the lead — checked: the profile exists and is the lead's own.",
+                reasoning=provided_why,
                 error=None,
             )
             if not recheck:
