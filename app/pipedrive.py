@@ -492,6 +492,7 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
             again = dict(r, _sub=f"lead{sub['id']}", message=sub.get("message") or "",
                          email=sub.get("email") or r.get("email", ""), number=sub.get("phone") or r.get("number", ""))
             again["_day"] = sday
+            again["_platform"] = sub.get("channel") or ""
             again["_dates"] = _form_dates({"email": r.get("email"), "phone": r.get("number", "")}, sub)
             if sub.get("linkedin"):
                 again["linkedin profile url"] = sub["linkedin"]

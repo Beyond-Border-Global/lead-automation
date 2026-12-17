@@ -307,6 +307,9 @@ def _message(ae: dict, name: str, url: str, left: str = "", days: int | None = N
 
 def _note_html(r: dict, when: str, info: dict, alerted: str, prev: str, cur: str, merged: str, owner: str) -> str:
     li = lambda s: f"<li>{html.escape(s)}</li>"                       # noqa: E731
+    # Where the repeat form came from: its own channel, else the sheet row's Source.
+    platform = (r.get("_platform") or r.get("source") or "").strip()
+    platform = "Meta Ads" if platform == "Meta" else "" if platform == "Not provided" else platform
     if info["new"]:
         new = "<p>Newly submitted information:</p><ul>" + "".join(li(f"{k}: {v}") for k, v in info["new"].items()) + "</ul>"
         if info["conflict"]:
@@ -315,7 +318,8 @@ def _note_html(r: dict, when: str, info: dict, alerted: str, prev: str, cur: str
     else:
         new = "<p>The lead submitted another form. No additional or changed contact information was provided.</p>"
     return ("<p><b>Returning Lead – Duplicate Form Submission</b></p>"
-            f"<p>This lead has submitted another form with Beyond Border on {html.escape(when)}.</p>" + new
+            f"<p>This lead has submitted another form with Beyond Border on {html.escape(when)}.</p>"
+            + (f"<p><b>Submitted via:</b> {html.escape(platform)}</p>" if platform else "") + new
             + "<p>Actions taken:</p><ul>"
             + li(alerted) + li(f"Previous deal status: {prev}")
             + li(f"Current deal status: {cur}") + li(f"Duplicate deal merged: {merged}")
