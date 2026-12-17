@@ -19,7 +19,7 @@ from .fetch import acquire_content
 from .linkedin import _format_profile, fetch_linkedin_raw, search_by_name
 from .profile_view import to_pdf_view
 from .search import linkedin_search, search_many
-from .urls import canonical_url
+from .urls import canonical_url, handle_url
 
 
 def _person_from_profile(p: dict) -> dict:
@@ -241,6 +241,10 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
         # any other. A profile judged someone else's is out; an unsure one stays
         # a candidate for the matcher.
         provided = _canon((lead.get("linkedin") or "").strip())
+        # Just the username ("Ericksonh"): try it as their profile. It goes through the
+        # same check as a full link, so someone else's page is never used.
+        if not provided.startswith("http"):
+            provided = handle_url(lead.get("link_raw")) or provided
         provided_raw, provided_note = None, ""
         if provided.startswith("http") and is_linkedin(provided):
             _set_stage(lead_id, "checking LinkedIn")
