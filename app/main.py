@@ -22,6 +22,17 @@ from .pipeline import distribution, llm, orchestrator
 from .pipeline.linkedin import canonical_linkedin
 from .pipeline.urls import canonical_url
 
+def _limit_malloc_arenas() -> None:
+    """Linux gives each busy thread its own memory pool and rarely hands it back, so a
+    threaded app creeps to its limit. Two pools are enough. No-op elsewhere."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").mallopt(-8, 2)     # M_ARENA_MAX
+    except (OSError, AttributeError):
+        pass
+
+
+_limit_malloc_arenas()
 app = FastAPI(title="LeadSearch")
 auth.install(app)                # sign-in for every page and /api call (auth.py)
 STATIC_DIR = config.ROOT / "app" / "static"
@@ -1764,7 +1775,7 @@ def _deal_ids() -> dict[str, int]:
 
 @app.get("/api/leads")
 def leads(status: str = "all", full: bool = False, fresh: bool = False) -> JSONResponse:
-    rows = db.list_leads(status)
+    rows = db.list_leads(status, full=full)
     if fresh:                       # the Review page: only leads since the fresh start
         rows = [l for l in rows if (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID]
     deals = _deal_ids()
