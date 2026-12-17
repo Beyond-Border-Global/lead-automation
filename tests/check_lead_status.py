@@ -8,7 +8,7 @@ mod("gspread"); mod("gspread.utils",rowcol_to_a1=a1)
 store={}
 leads=[{"id":i,"email":f"l{i}@x.com","phone":"","lead_date":"12-Dec-2026","status":"accepted"} for i in (11,12,13,14,15,16)]
 leads.append({"id":17,"email":"gone@x.com","phone":"","lead_date":"12-Dec-2026","status":"rejected"})
-db=mod("app.db",meta_get=lambda k,dd="":store.get(k,dd),meta_set=lambda k,v:store.__setitem__(k,v),list_leads=lambda *a:leads)
+db=mod("app.db",meta_get=lambda k,dd="":store.get(k,dd),meta_set=lambda k,v:store.__setitem__(k,v),list_leads=lambda *a:leads,lead_contacts=lambda:leads)
 cfg=mod("app.config",GOOGLE_SOURCE_SHEET_ID="s",PIPEDRIVE_API_TOKEN="t",HOLD_SOURCE_WRITES=False,PIPEDRIVE_PIPELINE="P",PIPEDRIVE_AFTER_LEAD_ID=10)
 stages=[(17,"New Lead",1),(8,"First Outreach",2),(6,"First Consultation",4),(13,"Deal Won",11),(14,"Deal Lost",12),(22,"Unqualified",14)]
 P=lambda e:{"email":[{"value":e}],"phone":[]}
@@ -30,6 +30,10 @@ mod("app.pipedrive",Client=Cl,PipedriveError=Exception,_links=lambda:{},DEALS_PA
 class WS:
     def __init__(s,v): s.v=v; s.written=[]
     def get_all_values(s): return [list(r) for r in s.v]
+    def row_values(s,n): return list(s.v[n-1])
+    def batch_get(s,ranges):
+        cols=[ord(x.split(":")[0])-65 for x in ranges]
+        return [[[r[c]] if c<len(r) and r[c] else [] for r in s.v] for c in cols]
     def batch_update(s,c,**k):
         s.written+=c
         for x in c: s.v[int(x["range"][1:])-1][3]=x["values"][0][0]

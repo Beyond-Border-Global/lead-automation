@@ -263,6 +263,14 @@ def list_leads(status: Optional[str] = None) -> list[dict]:
         return [_row_to_dict(r) for r in rows]
 
 
+def lead_contacts() -> list[dict]:
+    """Every lead's identity only: a full lead carries its scraped profiles, and loading
+    all of them every few minutes ran the server out of memory."""
+    with _conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT id, name, email, phone, link_raw, merged_into FROM leads ORDER BY id DESC")]
+
+
 def queued_lead_ids() -> list[int]:
     with _conn() as conn:
         rows = conn.execute(
