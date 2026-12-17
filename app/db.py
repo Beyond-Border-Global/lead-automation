@@ -252,15 +252,26 @@ def get_lead(lead_id: int) -> Optional[dict]:
         return _row_to_dict(row) if row else None
 
 
-def list_leads(status: Optional[str] = None) -> list[dict]:
+def _light(d: dict) -> dict:
+    """A lead without its scraped search results (most of its size): only the top
+    candidate's link and score are kept. get_lead gives the whole lead."""
+    top = d.get("candidates")
+    top = top[0] if isinstance(top, list) and top and isinstance(top[0], dict) else None
+    d["candidates"] = [{k: top.get(k) for k in ("url", "source_type", "score")}] if top else []
+    d["queries"] = None
+    return d
+
+
+def list_leads(status: Optional[str] = None, full: bool = False) -> list[dict]:
+    """Every lead, newest first. Light unless full=True: every lead with all its search
+    results at once, several times over, ran the server out of memory."""
     with _conn() as conn:
         if status and status != "all":
-            rows = conn.execute(
-                "SELECT * FROM leads WHERE status = ? ORDER BY id DESC", (status,)
-            ).fetchall()
+            rows = conn.execute("SELECT * FROM leads WHERE status = ? ORDER BY id DESC", (status,))
         else:
-            rows = conn.execute("SELECT * FROM leads ORDER BY id DESC").fetchall()
-        return [_row_to_dict(r) for r in rows]
+            rows = conn.execute("SELECT * FROM leads ORDER BY id DESC")
+        # One row at a time, so a lead's full text is let go before the next is read.
+        return [_row_to_dict(r) if full else _light(_row_to_dict(r)) for r in rows]
 
 
 def lead_contacts() -> list[dict]:
