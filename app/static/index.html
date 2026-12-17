@@ -211,6 +211,22 @@
 
         <!-- LinkedIn check -->
         <section class="page" data-page="licheck" hidden>
+          <p class="subtle pd-intro">Every profile LeadSearch found itself, where the sheet's LinkedIn cell had a name, random text, a wrong link or nothing. Newest first.</p>
+          <div class="pd-filters">
+            <select id="lfWhen" class="pd-select" aria-label="Date found">
+              <option value="all">All dates</option><option value="today">Today</option><option value="yesterday">Yesterday</option>
+              <option value="week">This week</option><option value="lastweek">Last week</option><option value="older">Older</option><option value="date">Exact date…</option>
+            </select>
+            <input type="date" id="lfDate" class="pd-select date-pick" aria-label="Exact date found" title="Pick an exact date" />
+            <span class="subtle" id="lfShown"></span>
+          </div>
+          <div class="panel view">
+            <table class="leads">
+              <thead><tr><th>Found</th><th>Lead</th><th>What was in the sheet</th><th>Profile found</th><th>Status</th></tr></thead>
+              <tbody id="lfRows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <h3 style="margin:28px 0 8px">Link check</h3>
           <div class="pd-head">
             <p class="subtle">Opens every LinkedIn link in the Pipedrive sheet and checks the page is the lead's own: it must open <b>and</b> be the same person — clearly the same name, or else the AI judges it from the name, email, phone and message (sheet names are messy). When the AI isn't sure, nothing changes and the row is listed for you. Links that aren't LinkedIn are skipped. A bad link is re-checked in LeadSearch — replaced by a verified profile, or cleared when none can be confirmed — and the sheet follows. <b>Nothing is written to Pipedrive</b>: the changed rows are listed below for Write on Pipe. New rows are checked on their own right after a Push (and at the 5am and 8pm Pipe run).</p>
             <div class="pd-actions">
@@ -359,6 +375,6 @@
   <div id="drawer" class="drawer">
     <div class="drawer-panel"><button class="drawer-close" id="drawerClose">✕</button><div id="drawerBody"></div></div>
   </div>
-  <script src="/static/app.js?v=78"></script>
+  <script src="/static/app.js?v=79"></script>
 </body>
 </html>

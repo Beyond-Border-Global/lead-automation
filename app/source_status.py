@@ -9,6 +9,9 @@ The deal is found in Pipedrive by the lead's email / phone, so deals made by han
 count too. Marking starts below one row on each tab (_AFTER, the team's choice of
 14 Dec 2026): that row and everything above it is left as it is.
 
+Every row the person has below the start row is marked (someone who sent three
+forms has three rows), and rows they add later get it at the next hourly pass.
+
 A cell is written when it is empty or still holds what LeadSearch wrote itself
 (so "In Progress" becomes "Dead lead" when the deal is moved); anything else the
 team typed stays. Pipedrive is only read. Every mark is kept in a history (the
@@ -91,6 +94,18 @@ def _start_row(t: dict) -> int | None:
     return None
 
 
+def _rows_of(t: dict, lead: dict) -> list[int]:
+    """Every row of the tab with this person's email or phone."""
+    email = (lead.get("email") or "").strip().lower()
+    phone = _digits(lead.get("phone"))[-9:]
+    out = []
+    for i, r in enumerate(t["values"][1:], start=1):
+        cell = lambda c: r[c].strip() if c is not None and c < len(r) else ""
+        if (email and cell(t["ec"]).lower() == email) or (len(phone) >= 7 and _digits(cell(t["pc"]))[-9:] == phone):
+            out.append(i)
+    return out
+
+
 def _keys(lead: dict) -> set[str]:
     out = {(lead.get("email") or "").strip().lower()}
     if len(_digits(lead.get("phone"))) >= 7:
@@ -113,7 +128,7 @@ def _scan(c, since: str | None) -> tuple[dict, dict]:
     names = {s["id"]: s["name"] for s in stages}
     kinds = {s["id"]: (STATUS if first <= s["order_nr"] <= won else DEAD if _hkey(s["name"]) == _hkey("Unqualified") else None)
              for s in stages}
-    params = {"status": "all_not_deleted"}
+    params = {"status": "all_not_deleted", "limit": pipedrive.DEALS_PAGE}
     if since:
         params["sort"] = "update_time DESC"
     by_key, by_id = {}, {}
@@ -158,7 +173,11 @@ def mark_qualified(live: bool = True) -> dict:
     now = time.time()
     full = not live or now - _last["full"] >= _FULL_EVERY
     since = None if full else dt.datetime.utcfromtimestamp(_last["check"] - 180).strftime("%Y-%m-%d %H:%M:%S")
-    by_key, by_id = _scan(pipedrive.Client(write=False), since)
+    with pipedrive._deals_lock:          # one deal listing at a time: two at once doubled the memory
+        by_key, by_id = _scan(pipedrive.Client(write=False), since)
+    if not by_id and not full:           # nothing changed: don't load every lead for nothing
+        _last["check"] = now
+        return out
     links, state = pipedrive._links(), _state()
     leads = db.list_leads()
     hist = history()
@@ -172,17 +191,24 @@ def mark_qualified(live: bool = True) -> dict:
     last = {}                                          # lead -> what we wrote last
     for e in hist:
         last.setdefault(e["lead"], e.get("status") or STATUS)
-    pending = []                                       # (app lead, its deal)
-    for l in leads:
+    people = {}                                        # one entry per person: (app lead, its deal)
+    for l in sorted(leads, key=lambda l: l.get("id") or 0):
         if (l.get("id") or 0) <= config.PIPEDRIVE_AFTER_LEAD_ID or l.get("status") == "rejected":
             continue
         deal = _deal_of(l, links, by_key, by_id)
-        if not deal or not deal["kind"] or last.get(l["id"]) == deal["kind"]:
+        if not deal or not deal["kind"]:
             continue
         done = state.get(str(l["id"]))
-        if done == deal["kind"] or (done == 1 and deal["kind"] == STATUS):
+        # Every hour everyone is looked at again, for rows added since; in between
+        # only those whose deal changed status.
+        if not full and (last.get(l["id"]) == deal["kind"] or done == deal["kind"]
+                         or (done == 1 and deal["kind"] == STATUS)):
             continue
-        pending.append((l, deal))
+        who = (l.get("email") or "").strip().lower() or "phone:" + _digits(l.get("phone"))[-9:]
+        people[who] = (l, deal)                        # the newest record of that person
+    pending = list(people.values())
+    handled = state.get("rows") or {}                  # row -> the status dealt with there
+    state["rows"] = handled
     done_entries = []
     if pending:
         sh = sheets._client().open_by_key(config.GOOGLE_SOURCE_SHEET_ID)
@@ -194,7 +220,8 @@ def mark_qualified(live: bool = True) -> dict:
             col = lambda names, _h=header: next((_h.index(n) for n in names if n in _h), None)
             t = {"title": title, "ws": ws, "values": values, "sc": col(("lead status",)),
                  "dc": col(("date of lead", "date od lead", "timestamp")),
-                 "ec": col(("email",)), "pc": col(("number",)), "cells": []}
+                 "ec": col(("email",)), "pc": col(("number",)), "cells": [],
+                 "tc": col(("time of lead (hongkong time)", "time of lead"))}
             if t["sc"] is None or (t["ec"] is None and t["pc"] is None):
                 continue
             t["after"] = _start_row(t)
@@ -203,33 +230,34 @@ def mark_qualified(live: bool = True) -> dict:
             tabs.append(t)
 
         for l, deal in pending:
-            hit = None                                 # the row it was read from
-            for t in tabs:
-                g = _find_row_gap(t["values"], l, t["dc"], t["ec"], t["pc"])
-                if g and (hit is None or g[0] < hit[2]):
-                    hit = (t, g[1], g[0])
-            if hit is None:
+            rows = [(t, i) for t in tabs for i in _rows_of(t, l)]
+            if not rows:
                 out["not_found"] += 1
                 continue
-            t, row, _ = hit
-            if t["after"] is None:
+            if any(t["after"] is None for t, _ in rows):
                 continue                               # tried again once the start row is found
-            if row <= t["after"]:
-                state[str(l["id"])] = deal["kind"]     # from before marking started
-                continue
-            sc, r = t["sc"], t["values"][row]
-            cur = (r[sc] if sc < len(r) else "").strip()
-            mine = _label(last[l["id"]], t["title"]).strip() if l["id"] in last else ""
-            if not cur or cur == mine:
-                text = _label(deal["kind"], t["title"])
-                a1 = rowcol_to_a1(row + 1, sc + 1)
-                t["cells"].append({"range": a1, "values": [[text]]})
-                out["plan"].append({"tab": t["title"], "cell": a1, "lead": l["id"], "deal_id": deal["id"],
-                                    "status": deal["kind"]})
-                done_entries.append(_entry(l, deal, t["title"], a1, now))
-                r += [""] * (sc + 1 - len(r))
-                r[sc] = text
-            state[str(l["id"])] = deal["kind"]
+            kind = deal["kind"]
+            for t, row in rows:
+                if row <= t["after"]:
+                    continue                           # from before marking started
+                sc, r = t["sc"], t["values"][row]
+                cell = lambda c, _r=r: _r[c].strip() if c is not None and c < len(_r) else ""
+                key = t["title"] + "|" + _row_id(cell(t["ec"]) or cell(t["pc"]),
+                                                 cell(t["dc"]) + " " + cell(t["tc"]))
+                if handled.get(key) == kind:
+                    continue                           # done; a cell the team changed since stays
+                before = handled.get(key) or last.get(l["id"])
+                cur, text = cell(sc), _label(kind, t["title"])
+                if cur != text.strip() and (not cur or (before and cur == _label(before, t["title"]).strip())):
+                    a1 = rowcol_to_a1(row + 1, sc + 1)
+                    t["cells"].append({"range": a1, "values": [[text]]})
+                    out["plan"].append({"tab": t["title"], "cell": a1, "lead": l["id"], "deal_id": deal["id"],
+                                        "status": kind})
+                    done_entries.append(_entry(l, deal, t["title"], a1, now))
+                    r += [""] * (sc + 1 - len(r))
+                    r[sc] = text
+                handled[key] = kind
+            state[str(l["id"])] = kind
         for t in tabs:
             if t["cells"] and live:
                 t["ws"].batch_update(t["cells"], value_input_option="USER_ENTERED")

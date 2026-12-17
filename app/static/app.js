@@ -926,6 +926,24 @@ $("#liRun").addEventListener("click", async () => {
 liLoad();
 
 
+// Profiles found by the search: loaded when the page is opened, filtered by the day.
+const _lfF = { when: "all", date: "" };
+let _lf = [];
+function lfRender() {
+  const shown = _lf.filter((e) => dayMatches(_tsDay(e.at), _lfF));
+  $("#lfShown").textContent = `${shown.length} profile${shown.length === 1 ? "" : "s"}`;
+  setHTML($("#lfRows"), shown.map((e) => `<tr><td>${new Date(e.at * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</td><td><b>${esc(e.name)}</b><div class="subtle">${esc(e.email)}${e.channel ? " · " + esc(e.channel) : ""}</div></td><td>${e.typed ? esc(e.typed.slice(0, 120)) : '<span class="subtle">(blank)</span>'}</td><td>${_liLink(e.url)}</td><td><span class="pd-tag">${e.confirmed ? "Confirmed" : "Needs review"}</span></td></tr>`).join("")
+    || `<tr><td colspan="5" class="empty">${_lfF.when === "all" ? "No profiles found yet." : "No profiles found on this date."}</td></tr>`);
+}
+async function lfLoad() {
+  try { _lf = (await readResponse(await fetch("/api/linkedin-found"))).items; lfRender(); }
+  catch (e) { $("#lfShown").textContent = e.message; }
+}
+wireDateFilter("#lfWhen", "#lfDate", _lfF, () => lfRender());
+window.addEventListener("hashchange", () => { if (location.hash === "#licheck") lfLoad(); });
+if (location.hash === "#licheck") setTimeout(lfLoad, 0);
+
+
 // ── Services: credit check + API check, status bar ─────────────────────────
 const _SVC_STATE = { ok: "Working", low: "Running low", down: "Down", off: "Not set up" };
 function svcAmt(s, v) {
