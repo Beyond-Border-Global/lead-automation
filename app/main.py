@@ -1959,9 +1959,11 @@ def _qualified_loop() -> None:
     """Every minute: leads whose AE moved the deal to "First Outreach" or
     further get "In Progress" in the lead sheet, those moved to "Unqualified" get
     "Dead lead" (see source_status.py)."""
-    wait = 20
+    wait = 240                             # after the startup work, not on top of it
     while not _scheduler_stop.wait(wait):
         wait = 60
+        if _cycle_lock.locked():               # a pull is reading the same tabs: not both at once
+            continue
         try:
             with _sync_lock:
                 res = source_status.mark_qualified()

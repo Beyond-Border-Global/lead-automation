@@ -215,6 +215,26 @@ def _people(leads: list[dict], links: dict, tabs: list[dict]) -> _People:
     return people
 
 
+# The only columns read: whole tabs (long links, messages) don't fit in memory three at a time.
+_NEEDED = (("lead status",), ("date of lead", "date od lead", "timestamp"), ("email",), ("number",), ("name",),
+           ("time of lead (hongkong time)", "time of lead"), ("linkedin profile url", "linkedin id", "linkedin profile"))
+
+
+def _read(ws, columns: list) -> list[list[str]]:
+    """The tab's rows with only those columns filled, each at its own position."""
+    columns = sorted({c for c in columns if c is not None})
+    if not columns:
+        return []
+    letters = [rowcol_to_a1(1, c + 1)[:-1] for c in columns]
+    got = ws.batch_get([f"{x}:{x}" for x in letters])
+    rows = [[""] * (columns[-1] + 1) for _ in range(max((len(g) for g in got), default=0))]
+    for c, cells in zip(columns, got):
+        for i, cell in enumerate(cells):
+            if cell:
+                rows[i][c] = cell[0]
+    return rows
+
+
 def mark_qualified(live: bool = True) -> dict:
     """Write the status on every row whose person's deal calls for one.
     live=False only plans (over every deal)."""
@@ -235,7 +255,7 @@ def mark_qualified(live: bool = True) -> dict:
         _last["check"] = now
         return out
     links, state = pipedrive._links(), _state()
-    leads = db.list_leads()
+    leads = db.lead_contacts()
     hist = history()
     if live and full and db.meta_get("src_q_backfilled") != "1":
         by_lead = {l["id"]: l for l in leads}
@@ -253,9 +273,9 @@ def mark_qualified(live: bool = True) -> dict:
     tabs = []
     for title in TABS:
         ws = sh.worksheet(title)
-        values = ws.get_all_values()
-        header = [_hkey(h) for h in (values[0] if values else [])]
+        header = [_hkey(h) for h in ws.row_values(1)]
         col = lambda names, _h=header: next((_h.index(n) for n in names if n in _h), None)
+        values = _read(ws, [col(names) for names in _NEEDED])
         t = {"title": title, "values": values, "ws": ws, "sc": col(("lead status",)),
              "dc": col(("date of lead", "date od lead", "timestamp")),
              "ec": col(("email",)), "pc": col(("number",)), "nc": col(("name",)), "cells": [],
