@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, health, notify, server_status, config, db, dedupe, gtm, pipedrive, queue_review, review_agent, sheets, returning, side_tabs, source_status, source_writeback
+from . import auth, found, health, notify, server_status, config, db, dedupe, gtm, pipedrive, queue_review, review_agent, sheets, returning, side_tabs, source_status, source_writeback
 from .pipeline import distribution, llm, orchestrator
 from .pipeline.linkedin import canonical_linkedin
 from .pipeline.urls import canonical_url
@@ -2046,6 +2046,12 @@ def recheck(body: dict) -> JSONResponse:
         _sync_soon()
     threading.Thread(target=run, daemon=True).start()
     return JSONResponse({"ok": True, "started": ids})
+
+
+@app.get("/api/linkedin-found")
+def linkedin_found() -> JSONResponse:
+    """Every profile the search found where the sheet had no usable link."""
+    return JSONResponse({"items": found.profiles()})
 
 
 @app.get("/api/linkedin-review")
