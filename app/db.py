@@ -12,6 +12,22 @@ from .config import DB_PATH
 
 _lock = threading.Lock()
 
+# One light lead list, shared by every request until a lead changes: the open dashboard
+# asks for it several times a second, and a copy each ran the server out of memory.
+_list_lock = threading.Lock()
+_version = 0
+_shared: tuple[int, list[dict]] = (-1, [])
+
+
+def _changes_leads(fn):
+    def wrapper(*args, **kwargs):
+        global _version
+        try:
+            return fn(*args, **kwargs)
+        finally:                              # after the commit
+            _version += 1
+    return wrapper
+
 # Columns stored as JSON text.
 _JSON_FIELDS = ("agent_note", "extracted", "queries", "candidates", "chosen", "screening", "pushed_row",
                 "gtm_counted", "merged_from")
@@ -71,6 +87,7 @@ _COLUMNS = {
 }
 
 
+@_changes_leads
 def init_db() -> None:
     cols_sql = ",\n                ".join(f"{c} {t}" for c, t in _COLUMNS.items())
     with _conn() as conn:
@@ -134,11 +151,13 @@ def meta_set(k: str, v: str) -> None:
                      "ON CONFLICT(k) DO UPDATE SET v = excluded.v", (k, v))
 
 
+@_changes_leads
 def relabel_channel(old: str, new: str) -> int:
     with _lock, _conn() as conn:
         return conn.execute("UPDATE leads SET channel = ? WHERE channel = ?", (new, old)).rowcount
 
 
+@_changes_leads
 def requeue_interrupted() -> int:
     """Leads left mid-pipeline by a restart/deploy go back to the queue."""
     with _lock, _conn() as conn:
@@ -171,6 +190,7 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     return d
 
 
+@_changes_leads
 def insert_lead(name: str, company: str, email: str, phone: str, message: str,
                 linkedin: str = "", li_optout: int = 0, other_link: str = "",
                 link_raw: str = "", visa: str = "", lead_date: str = "", channel: str = "",
@@ -225,6 +245,7 @@ def analytics() -> dict:
     return {"rows": out}
 
 
+@_changes_leads
 def update_lead(lead_id: int, **fields: Any) -> None:
     if not fields:
         return
@@ -262,9 +283,7 @@ def _light(d: dict) -> dict:
     return d
 
 
-def list_leads(status: Optional[str] = None, full: bool = False) -> list[dict]:
-    """Every lead, newest first. Light unless full=True: every lead with all its search
-    results at once, several times over, ran the server out of memory."""
+def _read_leads(status: Optional[str], full: bool) -> list[dict]:
     with _conn() as conn:
         if status and status != "all":
             rows = conn.execute("SELECT * FROM leads WHERE status = ? ORDER BY id DESC", (status,))
@@ -272,6 +291,22 @@ def list_leads(status: Optional[str] = None, full: bool = False) -> list[dict]:
             rows = conn.execute("SELECT * FROM leads ORDER BY id DESC")
         # One row at a time, so a lead's full text is let go before the next is read.
         return [_row_to_dict(r) if full else _light(_row_to_dict(r)) for r in rows]
+
+
+def list_leads(status: Optional[str] = None, full: bool = False) -> list[dict]:
+    """Every lead, newest first. Light unless full=True: every lead with all its search
+    results at once, several times over, ran the server out of memory."""
+    global _shared
+    if full:
+        return _read_leads(status, True)
+    with _list_lock:                          # one build at a time, the others wait for it
+        version = _version
+        if _shared[0] != version:
+            _shared = (version, [])           # let the old one go before reading anew
+            _shared = (version, _read_leads(None, False))
+        rows = _shared[1]
+    # Each caller gets its own dicts, so adding a key never reaches the others.
+    return [dict(r) for r in rows if not status or status == "all" or r.get("status") == status]
 
 
 def lead_contacts() -> list[dict]:
@@ -303,6 +338,7 @@ def stats() -> dict:
     return out
 
 
+@_changes_leads
 def delete_lead(lead_id: int) -> bool:
     """Delete one lead. Its dedup key stays in seen_leads, so a sheet pull
     won't re-ingest it."""
@@ -310,6 +346,7 @@ def delete_lead(lead_id: int) -> bool:
         return conn.execute("DELETE FROM leads WHERE id = ?", (lead_id,)).rowcount > 0
 
 
+@_changes_leads
 def clear_all() -> None:
     with _lock, _conn() as conn:
         conn.execute("DELETE FROM leads")
