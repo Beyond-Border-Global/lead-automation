@@ -137,15 +137,20 @@ def _tavily() -> dict:
     limit = a.get("plan_limit")
     used = float(a.get("plan_usage") or 0)
     paygo_used = float(a.get("paygo_usage") or 0)
-    paygo_left = None
-    if a.get("paygo_limit"):
-        paygo_left = float(a["paygo_limit"]) - paygo_used
-    remaining = (float(limit) - used if limit is not None else None)
-    if paygo_left:
-        remaining = (remaining or 0) + paygo_left
+    paygo_cap = float(a["paygo_limit"]) if a.get("paygo_limit") else None
+    paygo_left = (paygo_cap - paygo_used) if paygo_cap is not None else None
+    # Tavily's plan_usage is the TOTAL used, pay-as-you-go included (2500 = 1000
+    # plan + 1500 pay-as-you-go), so the room left is plan + pay-as-you-go cap
+    # minus that total. Adding paygo_left on top would count it twice.
+    remaining = None
+    if limit is not None:
+        remaining = float(limit) + (paygo_cap or 0) - used
     plan = a.get("current_plan") or ""
     out = {"api_ok": True, "plan": plan, "paid": plan.lower() not in ("researcher", "free", ""),
            "limit": limit, "used": used, "remaining": remaining, "per": "this month"}
+    if remaining is not None and remaining <= 0 and paygo_cap is not None:
+        out["detail"] = (f"Pay-as-you-go limit reached ({paygo_used:.0f} of {paygo_cap:.0f} used). "
+                         "Raise the spending limit in Tavily billing")
     if remaining is not None and remaining <= 0 and paygo_left is None:
         ok, why = _tavily_probe()
         if not ok:
