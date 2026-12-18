@@ -349,10 +349,13 @@ def _run_cycle(trigger: str) -> dict:
                     try:
                         with _pd_lock:              # not alongside a manual Write on Pipe
                             pd = pipedrive.write_new()
+                        _write_linkedin_back(pd)
                         if pd.get("created") or pd.get("errors") or pd.get("held"):
                             result["pipe"] = {"created": pd.get("created", 0),
                                               "held": len(pd.get("held") or []),
                                               "errors": (pd.get("errors") or [])[:5]}
+                            if pd.get("linkedin_sheet"):
+                                result["pipe"]["linkedin_sheet"] = pd["linkedin_sheet"]
                     except Exception as e:  # noqa: BLE001 — the next cycle tries again
                         result["pipe_issue"] = str(e)[:200]
         except Exception as e:  # noqa: BLE001 — never let the loop die; show it instead
@@ -369,6 +372,21 @@ def _run_cycle(trigger: str) -> dict:
 def _paused() -> bool:
     """Pull automation paused (no new leads pulled from the source sheet)."""
     return db.meta_get("sched_paused") == "1"
+
+
+def _write_linkedin_back(pd: dict) -> None:
+    """After an automatic Pipedrive push: put the LinkedIn link that went to Pipedrive back
+    on the lead's row in the lead sheet, as a manual Write on Pipe does. Only the LinkedIn
+    cell, only leads in this push, never a blank link. Never fails the push. Takes the
+    "written" list out of `pd` (it is not for storing) and adds "linkedin_sheet"."""
+    written = pd.pop("written", None) or []
+    if not written:
+        return
+    try:
+        li = source_writeback.linkedin_after_push(_channel_from_tab, _dest_fields, written)
+        pd["linkedin_sheet"] = {"written": li["written"], "not_found": li["not_found"]}
+    except Exception as e:  # noqa: BLE001 — the push itself already went through
+        pd["linkedin_sheet"] = {"written": 0, "not_found": 0, "issue": str(e)[:200]}
 
 
 def _push_paused() -> bool:
@@ -439,7 +457,9 @@ def _run_pipe(slot: float) -> dict:
             out["added"] = pushed["added"]
             review_agent.run(only_new=True, sync=lambda: _locked_sync(add_new=True))
             with _pd_lock:                       # waits for a manual Write on Pipe to finish
-                out.update(pipedrive.write_new())
+                pd = pipedrive.write_new()
+            _write_linkedin_back(pd)
+            out.update(pd)
         except Exception as e:  # noqa: BLE001 — record it; the next slot tries again
             out["error"] = str(e)[:300]
     out["finished"] = time.time()

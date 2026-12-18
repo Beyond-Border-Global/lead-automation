@@ -639,6 +639,9 @@ def write_new() -> dict:
                note="written automatically (new deal)")
     out["created"] = res["counts"].get("create", 0)
     out["errors"] = [f"{e['name']}: {'; '.join(e['notes'][:1])}" for e in res["plan"] if e["status"] == "error"]
+    # What Pipedrive accepted, so the caller can put the LinkedIn link back on the lead
+    # sheet (main._write_linkedin_back, which removes this key before the result is stored).
+    out["written"] = [e for e in res["plan"] if e.get("status") in ("create", "link", "update")]
     return out
 
 
