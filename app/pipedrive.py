@@ -383,6 +383,9 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
     wanted = {int(o["row"]): o.get("key", "") for o in only or []}
     returning = _returning_submissions()
     rows = _after_cutoff(_rows(), returning)
+    # A lead can have several rows (same email). Its newest row (the last one) drives the
+    # updates to its person; an older row never overwrites them (see _sync_row).
+    newest = {_row_key(r): r["_row"] for r in rows}
     if only is not None:
         stale = [n for n, k in wanted.items()
                  if not any(r["_row"] == n and _row_key(r) == k for r in rows)]
@@ -409,7 +412,7 @@ def sync(live: bool = False, only: list[dict] | None = None, progress=None, note
             counts["skipped"] += 1
             continue
         try:
-            _sync_row(c, r, entry, links, by_contact, fields, pipe_id, stage_id, hist, returning)
+            _sync_row(c, r, entry, links, by_contact, fields, pipe_id, stage_id, hist, returning, newest)
         except (PipedriveError, httpx.HTTPError) as e:
             entry["status"] = "error"
             entry["notes"].append(str(e))
@@ -488,7 +491,8 @@ def _existing(c: Client, r: dict, by_contact: dict, fields: dict, pipe_id: int) 
 
 
 def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
-              fields: dict, pipe_id: int, stage_id: int, hist: dict, returning: dict) -> None:
+              fields: dict, pipe_id: int, stage_id: int, hist: dict, returning: dict,
+              newest: dict | None = None) -> None:
     key = _row_key(r)
     title = _deal_title(r)
     entry["title"] = title
@@ -542,6 +546,14 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
         if link:
             deals = []                                   # not a returning lead after all: carry on as before
     if link:                                             # synced before: update what changed
+        # One record of "what was last written" is kept per lead (its email). A lead with two
+        # rows (a repeat form) used to flip it back and forth: each row differed from what the
+        # other had just written, so one of them always showed as "Changed" and never cleared.
+        # Only the lead's newest row drives the update now; an older row has nothing to write.
+        if newest and newest.get(key, r["_row"]) != r["_row"]:
+            entry["status"] = "unchanged"
+            entry["notes"].append("a newer row of this lead drives its updates")
+            return
         last = link.get("last") or {}
         deal_upd = {k: v for k, v in (("title", title), ("user_id", owner))
                     if v != last.get({"user_id": "owner"}.get(k, k))}
