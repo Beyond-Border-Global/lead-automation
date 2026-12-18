@@ -411,6 +411,7 @@ a.svc-pill:hover { border-color: var(--accent-2); background: var(--chip); }
 .nav-badge.alert { background: var(--bad); color: #fff; }
 .svc-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; }
 .svc-channels { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+.svc-lowtoggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin: -6px 0 14px; cursor: pointer; }
 .svc-ok { color: var(--good); font-weight: 600; } .svc-no { color: var(--bad); font-weight: 600; }
 .svc-grid { display: flex; flex-direction: column; gap: 10px; }
 .svc-head, .svc-card { display: grid; grid-template-columns: minmax(200px, 1.6fr) 110px 120px minmax(190px, 1.6fr) minmax(150px, 1.2fr) 190px 110px; gap: 14px; align-items: center; }
