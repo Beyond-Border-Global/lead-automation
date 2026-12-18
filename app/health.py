@@ -9,10 +9,11 @@ left on the plan (the credit check). Each gets a state:
 - down: the key is rejected, the service doesn't answer, or credits are out;
 - off:  not configured.
 
-A move into low or down sends an alert to Google Chat (notify.py),
-again every ALERT_REPEAT_HOURS while it stays that way, and once more when it
-recovers. The pipeline also reports a failed call the moment it happens
-(saw_error), so an outage between checks is flagged at once.
+Only a move into down sends an alert to Google Chat (notify.py), again every
+ALERT_REPEAT_HOURS while it stays down, and once more when it recovers. Low is
+shown on the Services page (amber, against the cap the team set) but never alerts:
+the chat is for outages. The pipeline also reports a failed call the moment it
+happens (saw_error), so an outage between checks is flagged at once.
 """
 from __future__ import annotations
 
@@ -374,16 +375,16 @@ def _alerts(results: dict) -> None:
     now, lines = time.time(), []
     for k, r in results.items():
         st, prev = r.get("state"), sent.get(k) or {}
-        if st in ("low", "down"):
-            if prev.get("state") != st or now - prev.get("at", 0) >= ALERT_REPEAT_HOURS * 3600:
+        if st == "down":
+            if prev.get("state") != "down" or now - prev.get("at", 0) >= ALERT_REPEAT_HOURS * 3600:
                 lines.append(_line(r))
-                sent[k] = {"state": st, "at": now}
-        elif st == "ok" and prev.get("state") in ("low", "down"):
-            line = _line(r)
-            if prev.get("state") == "low":
-                line = line.replace("is working again", "is back above its alert cap")
-            lines.append(line)
-            sent[k] = {"state": "ok", "at": now}
+                sent[k] = {"state": "down", "at": now}
+        elif prev.get("state") == "down" and st in ("ok", "low"):
+            # The outage is over (still low on credits is not an outage): say so once.
+            lines.append(_line({**r, "state": "ok"}))
+            sent[k] = {"state": st, "at": now}
+        elif prev.get("state") and prev.get("state") != st:
+            sent[k] = {"state": st, "at": now}      # low <-> ok: shown on the page, never alerted
     if not lines:
         db.meta_set("svc_alerted", json.dumps(sent))
         return
