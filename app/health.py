@@ -9,11 +9,13 @@ left on the plan (the credit check). Each gets a state:
 - down: the key is rejected, the service doesn't answer, or credits are out;
 - off:  not configured.
 
-Only a move into down sends an alert to Google Chat (notify.py), again every
+A move into down sends an alert to Google Chat (notify.py), again every
 ALERT_REPEAT_HOURS while it stays down, and once more when it recovers. Low is
-shown on the Services page (amber, against the cap the team set) but never alerts:
-the chat is for outages. The pipeline also reports a failed call the moment it
-happens (saw_error), so an outage between checks is flagged at once.
+shown on the Services page (amber, against the cap the team set) and does not
+alert, unless the team turns on "also message Chat when running low" there
+(alert_low, off by default: the chat is for outages). The pipeline also reports a
+failed call the moment it happens (saw_error), so an outage between checks is
+flagged at once.
 """
 from __future__ import annotations
 
@@ -58,6 +60,17 @@ def caps() -> dict:
     """The low-credit cap per service: the team's, else the default."""
     saved = _meta("svc_caps", {})
     return {k: float(saved.get(k, s["cap"])) for k, s in SERVICES.items() if s.get("cap") is not None}
+
+
+def alert_low() -> bool:
+    """Whether "running low" also messages Google Chat. Off by default: the chat is for
+    outages. A service at or below its cap is shown amber on the Services page either way."""
+    return db.meta_get("svc_alert_low", "0") == "1"
+
+
+def set_alert_low(on: bool) -> bool:
+    db.meta_set("svc_alert_low", "1" if on else "0")
+    return alert_low()
 
 
 def set_cap(service: str, value: float) -> dict:
@@ -314,6 +327,7 @@ def status() -> dict:
     """The last check (for the status bar), plus where alerts go."""
     st = _meta("svc_status", {"at": 0, "services": {}})
     st["caps"] = caps()
+    st["alert_low"] = alert_low()
     st["channels"] = notify.channels()
     st["alerts"] = _meta("svc_alert_log", [])[:30]
     st["every_minutes"] = config.HEALTH_CHECK_MINUTES
@@ -373,18 +387,24 @@ def _alerts(results: dict) -> None:
     sent = _meta("svc_alerted", {})               # service -> {"state", "at"}
     log = _meta("svc_alert_log", [])
     now, lines = time.time(), []
+    low_on = alert_low()                          # the team's switch on the Services page
+    loud = ("down", "low") if low_on else ("down",)
     for k, r in results.items():
         st, prev = r.get("state"), sent.get(k) or {}
-        if st == "down":
-            if prev.get("state") != "down" or now - prev.get("at", 0) >= ALERT_REPEAT_HOURS * 3600:
+        ps = prev.get("state")
+        if st in loud:
+            if ps != st or now - prev.get("at", 0) >= ALERT_REPEAT_HOURS * 3600:
                 lines.append(_line(r))
-                sent[k] = {"state": "down", "at": now}
-        elif prev.get("state") == "down" and st in ("ok", "low"):
-            # The outage is over (still low on credits is not an outage): say so once.
+                sent[k] = {"state": st, "at": now}
+        elif ps == "down" and st in ("ok", "low"):
+            # The outage is over (low on credits is not an outage unless the switch is on): say so once.
             lines.append(_line({**r, "state": "ok"}))
             sent[k] = {"state": st, "at": now}
-        elif prev.get("state") and prev.get("state") != st:
-            sent[k] = {"state": st, "at": now}      # low <-> ok: shown on the page, never alerted
+        elif ps == "low" and st == "ok" and low_on:
+            lines.append(_line(r).replace("is working again", "is back above its alert cap"))
+            sent[k] = {"state": "ok", "at": now}
+        elif ps and ps != st:
+            sent[k] = {"state": st, "at": now}      # shown on the page, not alerted
     if not lines:
         db.meta_set("svc_alerted", json.dumps(sent))
         return

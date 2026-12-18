@@ -284,7 +284,7 @@
 
         <!-- Services: credits + API checks -->
         <section class="page" data-page="services" hidden>
-          <p class="subtle pd-intro">The Render server LeadSearch runs on, and every outside service it depends on. <b>Credit check</b>: how much is left on the plan. <b>API check</b>: whether our key still works. When credits fall to the <b>alert cap</b> you set, the service turns amber here (no message is sent). Only when a service stops working or runs out does an alert go to Google Chat. Checked every <span id="svcEvery">15</span> minutes, and the moment a lead fails because of one.</p>
+          <p class="subtle pd-intro">The Render server LeadSearch runs on, and every outside service it depends on. <b>Credit check</b>: how much is left on the plan. <b>API check</b>: whether our key still works. When credits fall to the <b>alert cap</b> you set, the service turns amber here. A service that stops working or runs out always alerts Google Chat; a message for running low is optional (the switch below). Checked every <span id="svcEvery">15</span> minutes, and the moment a lead fails because of one.</p>
           <div class="svc-actions">
             <button class="btn" id="svcCheckBtn">Check now</button>
             <button class="btn" id="svcTestBtn">Send test alert</button>
@@ -292,6 +292,7 @@
             <span class="msg" id="svcMsg"></span>
           </div>
           <div class="svc-channels" id="svcChannels"></div>
+          <label class="svc-lowtoggle"><input type="checkbox" id="svcLowAlert" /> Also message Google Chat when a service is running low (at its alert cap). Off = outages only.</label>
           <div class="svc-grid" id="svcGrid"></div>
           <h3 class="svc-h">Recent alerts</h3>
           <div class="panel svc-log" id="svcLog"></div>

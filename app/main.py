@@ -2138,6 +2138,13 @@ def services_cap(body: dict) -> JSONResponse:
     return JSONResponse(health.restate())
 
 
+@app.post("/api/services/alert-low")
+def services_alert_low(body: dict) -> JSONResponse:
+    """Whether "running low" also messages Google Chat (off = outages only): {"value": true|false}."""
+    health.set_alert_low(bool(body.get("value")))
+    return JSONResponse(health.status())
+
+
 @app.post("/api/services/test-alert")
 def services_test_alert(body: dict | None = None) -> JSONResponse:
     """Send a message to the Google Chat space by hand: a test, or with

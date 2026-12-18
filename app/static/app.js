@@ -979,6 +979,7 @@ function renderServices() {
   }).join("") : `<span class="svc-pill"><i></i>Services: not checked yet</span>`)
     + `<a class="svc-pill svc-more" href="#services" title="Credits, API checks and alert caps for every service">Details ›</a>`);
   if ($("#svcEvery")) $("#svcEvery").textContent = _svc.every_minutes || 15;
+  if ($("#svcLowAlert")) $("#svcLowAlert").checked = !!_svc.alert_low;
   if ($("#svcChecked")) $("#svcChecked").textContent = `Last checked ${svcAgo(_svc.at)}`;
   const ch = _svc.channels || {};
   setHTML($("#svcChannels"), ch.google_chat ? 'Alerts go to: <span class="svc-ok">Google Chat ✓</span>'
@@ -1029,6 +1030,13 @@ $("#svcCheckBtn").addEventListener("click", async () => {
   const b = $("#svcCheckBtn"), m = $("#svcMsg"); b.disabled = true; m.className = "msg"; m.textContent = "Checking every service…";
   try { _svc = await readResponse(await fetch("/api/services/check", { method: "POST" })); renderServices(); m.textContent = "Done."; }
   catch (e) { m.className = "msg err"; m.textContent = e.message; } finally { b.disabled = false; }
+});
+$("#svcLowAlert").addEventListener("change", async (e) => {
+  const box = e.target, m = $("#svcMsg"); box.disabled = true; m.className = "msg"; m.textContent = "Saving…";
+  try {
+    _svc = await readResponse(await fetch("/api/services/alert-low", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: box.checked }) }));
+    renderServices(); m.textContent = box.checked ? "Running-low messages are on." : "Chat gets outages only.";
+  } catch (err) { box.checked = !box.checked; m.className = "msg err"; m.textContent = err.message; } finally { box.disabled = false; }
 });
 $("#svcTestBtn").addEventListener("click", async () => {
   const m = $("#svcMsg"); m.className = "msg"; m.textContent = "Sending…";
