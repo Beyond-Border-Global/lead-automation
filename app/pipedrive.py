@@ -238,15 +238,15 @@ def _returning_submissions() -> dict[str, list[dict]]:
     return out
 
 
-def _next_form(forms: list[dict], key: str) -> dict | None:
-    """The oldest form not dealt with yet, after the last one that was."""
+def _waiting(forms: list[dict], key: str) -> list[dict]:
+    """The forms not dealt with yet, after the last one that was, oldest first."""
     pending = []
     for f in forms:
         if duplicates.state(duplicates.sub_id(f"lead{f['id']}", key)).get("done"):
             pending = []
         else:
             pending.append(f)
-    return pending[0] if pending else None
+    return pending
 
 
 def _form_dates(*contacts: dict) -> list:
@@ -506,14 +506,20 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
             custom[spec["key"]] = v
     want = {"title": title, "owner": owner, "custom": custom}
 
-    # A form sent again by this person (merged in the app, so it has no row of its own).
-    sub = next((returning[k] for k in _lead_keys({"email": r.get("email"), "phone": r.get("number", "")})
-                if k in returning), None)
-    sub = _next_form(sub, key) if sub else None
-    if sub:
-        sday = _submitted_on(sub)
+    # Forms sent again by this person (merged in the app, so they have no row of their own).
+    forms = next((returning[k] for k in _lead_keys({"email": r.get("email"), "phone": r.get("number", "")})
+                  if k in returning), None)
+    forms = _waiting(forms, key) if forms else []
+    if forms:
         deals, why = _existing(c, r, by_contact, fields, pipe_id)
-        if deals and any(_came_after(d, sub, sday) for d in deals):
+        # A form from before the deal isn't a repeat; it must not hold back the ones after it.
+        forms = [f for f in forms if deals and any(_came_after(d, f, _submitted_on(f)) for d in deals)]
+    if forms:
+        # One press of Write on Pipe deals with every form waiting, each with its own alert and
+        # note; taking one per press left the lead on the page again and again.
+        done_steps: list[str] = []
+        for sub in forms if c.write else forms[-1:]:
+            sday = _submitted_on(sub)
             again = dict(r, _sub=f"lead{sub['id']}", message=sub.get("message") or "",
                          email=sub.get("email") or r.get("email", ""), number=sub.get("phone") or r.get("number", ""))
             again["_day"] = sday
@@ -523,11 +529,17 @@ def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
                 again["linkedin profile url"] = sub["linkedin"]
             entry["notes"].append("sent another form" + (f" on {sday:%d %b}" if sday else "")
                                   + (f" ({sub['channel']})" if sub.get("channel") else ""))
-            if c.write:
-                duplicates.execute(c, again, entry, deals, fields, links, key, want)
-            else:
+            if not c.write:
                 duplicates.preview(c, again, entry, deals, fields, config.PIPEDRIVE_DOMAIN, why)
-            return
+                if len(forms) > 1:
+                    entry["notes"].append(f"{len(forms)} forms waiting: Write on Pipe handles them all, one alert each")
+                break
+            duplicates.execute(c, again, entry, deals, fields, links, key, want)
+            done_steps += entry["actions"]
+            entry["actions"] = done_steps
+            if entry["status"] == "error":
+                break                                     # the rest stay waiting, in order
+        return
 
     link = links.get(key)
     day = _parse_date(r.get("date of lead", ""))
