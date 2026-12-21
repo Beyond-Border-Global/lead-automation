@@ -129,8 +129,8 @@ def decide(candidates: list[dict]) -> tuple[str, float, str, Optional[dict]]:
 def best_profile(candidates: list[dict]) -> tuple[float, str, Optional[dict]]:
     """No-qualification mode (QUALIFY_LEADS=false): every lead is accepted, so
     this only picks the profile to give the AE. The verified LinkedIn when there
-    is one; otherwise the closest LinkedIn found (best score, preferring ones
-    that don't contradict the lead's company/designation); else none.
+    is one; otherwise the closest LinkedIn found (best score) among those that
+    don't contradict the lead's company/designation; else none.
 
     Returns (confidence, reasoning, chosen)."""
     status, conf, why, chosen = decide(candidates)
@@ -140,7 +140,11 @@ def best_profile(candidates: list[dict]) -> tuple[float, str, Optional[dict]]:
     if not lis:
         return 0.0, "No LinkedIn profile found for this lead.", None
     ok = [c for c in lis if _guard(c) != "mismatch"]
-    best = max(ok or lis, key=_rank)
+    if not ok:                  # the guardrail said "isn't theirs": never use it anyway
+        best = max(lis, key=_rank)
+        return 0.0, ("A LinkedIn was found but it doesn't show the company/designation the lead gave, "
+                     "so it is NOT used. " + (best.get("reasoning") or "")), None
+    best = max(ok, key=_rank)
     sig = best.get("signals") or {}
     tied = bool(sig.get("name")) and any(sig.get(k) for k in ("company", "school", "location", "role"))
     if _sc(best) < config.LINKEDIN_MIN_SCORE and not tied:
@@ -148,6 +152,4 @@ def best_profile(candidates: list[dict]) -> tuple[float, str, Optional[dict]]:
                      "matching), so it is NOT used. " % (_sc(best), "matched" if sig.get("name") else "did not match"))\
             + (best.get("reasoning") or ""), None
     note = ("Closest LinkedIn found (not verified as theirs — score %.2f). " % _sc(best))
-    if not ok:
-        note += "It doesn't show the company/designation the lead gave. "
     return _sc(best), note + (best.get("reasoning") or ""), best
