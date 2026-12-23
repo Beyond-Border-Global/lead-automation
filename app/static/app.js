@@ -60,7 +60,29 @@ function setPage(hash) {
 window.addEventListener("hashchange", () => setPage(location.hash.slice(1)));
 
 // ── Greeting ────────────────────────────────────────────────────────────────
-(function greet() { const h = new Date().getHours(); const g = h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"; const el = $("#greeting"); if (el) el.textContent = `Good ${g},`; })();
+// US federal holidays: wished from two days before until the end of the day itself, by the viewer's own date.
+function holidayWish(now = new Date()) {
+  const nth = (y, m, wd, n) => { const d = new Date(y, m, 1); d.setDate(1 + ((wd - d.getDay() + 7) % 7) + (n - 1) * 7); return d; };   // wd: 0 = Sunday
+  const lastMon = (y, m) => { const d = new Date(y, m + 1, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; };
+  const days = (y) => [
+    [new Date(y, 0, 1), "Happy New Year"],
+    [nth(y, 0, 1, 3), "Wishing you a meaningful Martin Luther King Jr. Day"],
+    [nth(y, 1, 1, 3), "Happy Presidents' Day"],
+    [lastMon(y, 4), "Wishing you a peaceful Memorial Day"],
+    [new Date(y, 5, 19), "Happy Juneteenth"],
+    [new Date(y, 6, 4), "Happy Independence Day"],
+    [nth(y, 8, 1, 1), "Happy Labor Day"],
+    [nth(y, 9, 1, 2), "Happy Columbus Day"],
+    [new Date(y, 10, 11), "Wishing you a meaningful Veterans Day"],
+    [nth(y, 10, 4, 4), "Happy Thanksgiving"],
+    [new Date(y, 11, 25), "Merry Christmas"],
+  ];
+  const y = now.getFullYear(), day = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5;   // UTC: no clock changes
+  const hit = [...days(y), ...days(y + 1)].find(([d]) => day(d) - day(now) >= 0 && day(d) - day(now) <= 2);
+  return hit ? `${hit[1]}, Beyond Border` : "";
+}
+function greet() { const h = new Date().getHours(); const g = h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"; const el = $("#greeting"), t = holidayWish() || `Good ${g},`; if (el && el.textContent !== t) el.textContent = t; }
+greet(); setInterval(greet, 60000);   // a page left open changes over by itself
 
 // ── Upload / actions ──────────────────────────────────────────────────────
 const fileInput = $("#fileInput"), filedrop = $("#filedrop");
