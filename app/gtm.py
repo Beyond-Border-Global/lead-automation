@@ -450,9 +450,9 @@ def _copy_formulas(ws, values, formulas, src: int, dst: int) -> int:
 # ── Human-approved flow: plan (read-only) -> a person checks -> push ────────────
 
 def _read_tab():
-    ws = sheets._client().open_by_key(config.GTM_SHEET_ID).worksheet(config.GTM_TAB)
-    values = ws.get_all_values()
-    formulas = ws.get_all_values(value_render_option="FORMULA")
+    ws = sheets.reading(lambda: sheets._client().open_by_key(config.GTM_SHEET_ID).worksheet(config.GTM_TAB))
+    values = sheets.reading(ws.get_all_values)
+    formulas = sheets.reading(lambda: ws.get_all_values(value_render_option="FORMULA"))
     weeks = [(d, j) for j, h in enumerate(values[0] if values else []) if (d := _parse_date(h))]
     rows = {}
     for i, r in enumerate(values):
@@ -598,9 +598,16 @@ def push(cells: list[dict], setup: list[str] | None = None, deal_keys: list[str]
         col = next((j for dd, j in weeks if dd == d), None)
         src = _template_col(formulas, weeks, col) if col is not None else None
         if src is not None:
-            copied += _copy_formulas(ws, values, formulas, src, col)
+            try:
+                copied += _copy_formulas(ws, values, formulas, src, col)
+            except Exception as e:  # noqa: BLE001
+                raise sheets.SheetsError(f"Could not set up the week {wk}: {sheets._why(e)[0]} No numbers were written.") from e
     if writes:
-        sheets.write_cells(ws, writes)
+        try:
+            sheets.write_cells(ws, writes)
+        except sheets.SheetsError as e:
+            raise sheets.SheetsError(f"The numbers may not have been written: {sheets._why(e.__cause__ or e)[0]} "
+                                     "Look at the sheet before you push again.") from e
     if writes and not stale and deal_keys:         # these deals are in the sheet now: never counted twice
         db.meta_set("gtm_counted", json.dumps(sorted(_counted() | set(deal_keys))[-5000:]))
     log = push_history()
