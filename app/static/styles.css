@@ -2,16 +2,16 @@
    Forest #16302B, Champagne Pearl #C8A870, Sage Mist #EDF4F0, Warm Cream #F5EDE0,
    body text #2C3D38, Dark Forest #0C1F1B. The guide allows no red, bright orange,
    lime or pure black, so problems use --bad (umber / clay) with words and bold type.
-   The tints in between (muted text, borders, good / warn / bad) are mixed from these. */
+   The dark theme goes deeper than Dark Forest at the team's request. The tints in between (muted text, borders, good / warn / bad) are mixed from these. */
 :root, [data-theme="dark"], .sidebar {
-  --bg: #0C1F1B; --panel: #16302B; --panel-2: #1D3A34; --border: #2F4E47;
+  --bg: #040D0B; --panel: #091713; --panel-2: #0F211C; --border: #1C352E;
   --text: #FFFFFF; --head: #FFFFFF; --muted: #A9C2B8; --faint: #94AEA4;
   --rule: #C8A870;
   --accent: #C8A870; --accent-2: #8FB3A5;
   --primary-bg: #C8A870; --primary-fg: #16302B;
-  --chip: #24443D; --good: #93CDB3; --warn: #E3C998; --bad: #E8B59C; --on-bad: #0C1F1B;
-  --track: #2F4E47; --donut-3: #4F7267;
-  --shadow: none; --scrim: rgba(12, 31, 27, .78);
+  --chip: #142A24; --good: #93CDB3; --warn: #E3C998; --bad: #E8B59C; --on-bad: #0C1F1B;
+  --track: #1C352E; --donut-3: #4F7267;
+  --shadow: none; --scrim: rgba(4, 13, 11, .8);
   color-scheme: dark;
 }
 [data-theme="light"] {
