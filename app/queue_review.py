@@ -2,7 +2,7 @@
 for the person who decides (the team wants maximum human review).
 
 With automatic deals on (PIPEDRIVE_AUTO_WRITE), a lead received since the
-handover that isn't gibberish is also accepted, so it gets its deal; a LinkedIn
+handover that isn't gibberish or flagged (sales pitch, opt-out) is also accepted, so it gets its deal; a LinkedIn
 it isn't sure of is dropped rather than sent to Pipedrive.
 
 Otherwise it changes a lead itself in one case only: the lead is plainly spam, a scam or
@@ -149,7 +149,9 @@ def run(live: bool = True, only_new: bool = True) -> dict:
         done = _meta("rq_done", {})
         log = _meta("rq_log", [])
         for lead in db.list_leads("review"):
-            auto = config.PIPEDRIVE_AUTO_WRITE and lead["id"] > config.PIPEDRIVE_AFTER_LEAD_ID
+            auto = (config.PIPEDRIVE_AUTO_WRITE and lead["id"] > config.PIPEDRIVE_AFTER_LEAD_ID
+                    # a sales pitch or an opt-out (orchestrator.FLAGGED) waits for a person
+                    and not (lead.get("reasoning") or "").startswith("Flagged: "))
             note = lead.get("agent_note") or {}
             if only_new and done.get(str(lead["id"])) == h and not (auto and "spam" not in note):
                 continue

@@ -166,20 +166,35 @@ def move_turn(old: str, new: str) -> None:
             db.meta_set("ae_turns", json.dumps(state))
 
 
+def _person_deals(lead: dict) -> list[dict]:
+    """Every deal in Pipedrive of the person with this email or phone. Raises if it can't be read."""
+    from .. import pipedrive
+    from ..gtm import _find_people
+    c = pipedrive.Client(write=False)
+    return [d for pid in _find_people(c, {"email": lead.get("email") or "", "phone": lead.get("phone") or ""})
+            for d in c.get(f"/persons/{pid}/deals", status="all_not_deleted").get("data") or []]
+
+
+def has_deal(lead: dict) -> bool:
+    """This person already has a deal. False if Pipedrive can't be read."""
+    if not config.PIPEDRIVE_API_TOKEN or not (lead.get("email") or lead.get("phone")):
+        return False
+    try:
+        return bool(_person_deals(lead))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def existing_owner(lead: dict) -> str:
     """The AE (as named in the rules) who owns this person's latest deal in
     Pipedrive, or '' if there's none, it's not one of ours, or Pipedrive can't
     be reached (the lead then goes through the rotation)."""
     if not config.PIPEDRIVE_API_TOKEN or not (lead.get("email") or lead.get("phone")):
         return ""
-    from .. import pipedrive
-    from ..gtm import _find_people
     by_id = {pid: name for name, (pid, _full) in config.AE_DIRECTORY.items()
              if name not in config.REMOVED_AES}       # a deal owned by someone who left goes through the rotation
     try:
-        c = pipedrive.Client(write=False)
-        deals = [d for pid in _find_people(c, {"email": lead.get("email") or "", "phone": lead.get("phone") or ""})
-                 for d in c.get(f"/persons/{pid}/deals", status="all_not_deleted").get("data") or []]
+        deals = _person_deals(lead)
     except Exception:  # noqa: BLE001 — no lookup = normal rotation
         return ""
     for d in sorted(deals, key=lambda d: d.get("add_time") or "", reverse=True):

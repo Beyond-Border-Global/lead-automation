@@ -219,6 +219,12 @@ def _no_go(summary) -> str:
     return ""
 
 
+# Entries that need a person before they can become a deal. The marker starts the
+# lead's reasoning; the review agent never accepts a marked lead by itself.
+FLAGGED = "Flagged: "
+FLAGS = {"pitch": "sales pitch", "opt_out": "asks not to be contacted"}
+
+
 def process_lead(lead_id: int, recheck: bool = False) -> None:
     """Find and screen the lead's profile, decide, assign the AE.
 
@@ -233,11 +239,17 @@ def process_lead(lead_id: int, recheck: bool = False) -> None:
         db.update_lead(lead_id, status="review", stage="done",
                        reasoning="Test entry: held in Review, no deal is created. Reject it if it is a test.")
         return
-    # No qualification: the only lead dropped is gibberish (a bot / keyboard
-    # mashing). A failed check counts as a real lead, so nobody is lost to it.
+    # No qualification: the only leads held are gibberish (a bot / keyboard
+    # mashing), sales pitches and people asking not to be contacted. A failed
+    # check counts as a real lead, so nobody is lost to it.
     if not recheck and not config.QUALIFY_LEADS:
-        junk, why = llm.is_gibberish(lead)
-        if junk:
+        kind, why = llm.form_kind(lead)
+        # Someone who already has a deal gets no new one: they go on as a returning lead.
+        if kind in FLAGS and not distribution.has_deal(lead):
+            db.update_lead(lead_id, status="review", stage="done",
+                           reasoning=f"{FLAGGED}{FLAGS[kind]}. Held in Review, no deal is created. {why}".strip())
+            return
+        if kind == "gibberish":
             db.update_lead(lead_id, status="review", stage="done",
                            reasoning="Looks like a bot / gibberish entry, held in Review (no deal is created). "
                                      "Reject it if it is junk: " + (why or "not a real person."))
