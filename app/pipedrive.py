@@ -650,11 +650,19 @@ def write_new() -> dict:
         return {"created": 0, "held": [], "errors": ["Pipedrive writes are on hold (HOLD_GTM_PIPEDRIVE=true)"]}
     plan = sync(live=False)["plan"]
     cutoff = time.time() - AUTO_MAX_AGE_DAYS * 86400
+    taken: dict[str, float] = {}                      # email / phone -> when the app last took them in
+    for l in db.lead_contacts():
+        for k in _lead_keys(l):
+            taken[k] = max(taken.get(k, 0), l.get("created_at") or 0)
     new, held = [], []
     for e in plan:
         if e["status"] != "create":
             continue
         day = time.mktime(time.strptime(e["day"], "%Y-%m-%d")) if e["day"] else 0
+        # A form dated before the app started can only be here because it was just added to
+        # the sheet again: what counts then is when it arrived, or it would never get a deal.
+        if e["day"] and e["day"] < (config.PULL_FROM_DATE or "").strip():
+            day = max([day] + [taken.get(k, 0) for k in _lead_keys({"email": e.get("email"), "phone": e.get("number", "")})])
         (new if day >= cutoff else held).append(e)
     out = {"created": 0, "held": [e["name"] for e in held], "errors": []}
     if not new:

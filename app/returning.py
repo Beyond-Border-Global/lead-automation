@@ -32,6 +32,21 @@ def current_leads() -> list[dict]:
     return [l for l in db.list_leads() if (l.get("id") or 0) > config.PIPEDRIVE_AFTER_LEAD_ID]
 
 
+# An old form added to the sheet again: a few are real; many at once is a re-sorted sheet.
+_REVIVE_MAX = 10
+
+
+def revived(rows: list, channel: str) -> list:
+    """Old-dated rows added below the handover row that are to be taken in: all of
+    them, so a lead who never got a deal gets one, unless there are too many to be
+    anything but the sheet having been moved around."""
+    if len(rows) > _REVIVE_MAX:
+        print(f"[pull] {channel}: {len(rows)} old-dated rows below the handover row, none taken in "
+              "(re-sorted sheet?)")
+        return []
+    return rows
+
+
 def sub_key(chan_key: str, date: str) -> str:
     """One form of one person on one platform, so it is taken in only once."""
     return f"sub|{chan_key}|{(date or '').strip()}"

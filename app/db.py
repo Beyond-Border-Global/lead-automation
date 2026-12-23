@@ -314,7 +314,7 @@ def lead_contacts() -> list[dict]:
     all of them every few minutes ran the server out of memory."""
     with _conn() as conn:
         return [dict(r) for r in conn.execute(
-            "SELECT id, name, email, phone, link_raw, merged_into FROM leads ORDER BY id DESC")]
+            "SELECT id, name, email, phone, link_raw, merged_into, created_at FROM leads ORDER BY id DESC")]
 
 
 def queued_lead_ids() -> list[int]:
