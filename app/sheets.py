@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 from . import config
 
@@ -14,6 +15,45 @@ SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 
 class SheetsError(RuntimeError):
     pass
+
+
+_RETRY_WAITS = (2, 5)                # seconds before the 2nd and 3rd try
+
+
+def _why(e: Exception) -> tuple[str, bool]:
+    """(what went wrong in plain words, whether trying again soon can help)."""
+    name = type(e).__name__
+    code = getattr(getattr(e, "response", None), "status_code", None)
+    if name == "WorksheetNotFound":
+        return f"the tab {e} is not in the sheet. Was it renamed?", False
+    if code == 404 or name == "SpreadsheetNotFound":
+        return "the sheet was not found. Was it deleted, or its ID changed on Render?", False
+    if code in (401, 403) or isinstance(e, PermissionError):
+        return "LeadSearch no longer has access. Share the sheet with its Google service account as Editor.", False
+    if code == 429:
+        return "Google says too many requests. Wait a minute and try again.", True
+    if code and code >= 500:
+        return f"Google Sheets has a short outage (HTTP {code}). Try again in a few minutes.", True
+    if name == "RefreshError":
+        return "Google refused LeadSearch's key. Check GOOGLE_SERVICE_ACCOUNT_JSON on Render.", False
+    if code is None and (isinstance(e, OSError) or name == "TransportError"):    # includes requests' errors
+        return "Google Sheets did not answer. Try again in a minute.", True
+    return f"{name}: {str(e)[:200]}", False
+
+
+def reading(fn):
+    """Run a READ against Google, trying again after a short failure. Raises SheetsError
+    with the reason in plain words. Not for writes: one may have landed before it failed."""
+    for wait in (*_RETRY_WAITS, None):
+        try:
+            return fn()
+        except SheetsError:
+            raise
+        except Exception as e:  # noqa: BLE001 — every Google failure gets a reason
+            why, again = _why(e)
+            if wait is None or not again:
+                raise SheetsError(f"Could not read the sheet: {why}") from e
+            time.sleep(wait)
 
 
 def _client():

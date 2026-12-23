@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+import traceback
 import threading
 import datetime as dt
 from datetime import datetime, timezone
@@ -1515,6 +1516,9 @@ def gtm_preview() -> JSONResponse:
             p = gtm.plan(_channel_from_tab)
     except sheets.SheetsError as e:
         raise HTTPException(400, str(e))
+    except Exception as e:  # noqa: BLE001 — say what broke, and leave the details in Render's logs
+        traceback.print_exc()
+        raise HTTPException(500, f"Something broke in LeadSearch ({type(e).__name__}). The details are in Render's logs.")
     return JSONResponse({**p, "sheet_id": config.GTM_SHEET_ID})
 
 
@@ -1531,6 +1535,9 @@ def gtm_push(body: dict) -> JSONResponse:
             res = gtm.push(cells, body.get("setup") or [], body.get("deal_keys") or [])
     except sheets.SheetsError as e:
         raise HTTPException(400, str(e))
+    except Exception as e:  # noqa: BLE001 — say what broke, and leave the details in Render's logs
+        traceback.print_exc()
+        raise HTTPException(500, f"Something broke in LeadSearch ({type(e).__name__}). The details are in Render's logs.")
     return JSONResponse(res)
 
 
