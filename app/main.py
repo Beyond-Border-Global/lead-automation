@@ -307,7 +307,14 @@ def _run_cycle(trigger: str) -> dict:
                     # currently in the sheet as seen; only later leads get processed.
                     result["baselined"] = _baseline()["baselined"]
                 else:
-                    result["pulled"] = _pull_new(limit=config.SCHEDULER_MAX_PER_CYCLE)["inserted"]
+                    # A sheet problem must not stop the leads already here from going on.
+                    try:
+                        got = _pull_new(limit=config.SCHEDULER_MAX_PER_CYCLE)
+                        result["pulled"] = got["inserted"]
+                        if got["issues"]:
+                            result["pull_issues"] = got["issues"]
+                    except sheets.SheetsError as e:
+                        result["pull_issues"] = [str(e)[:300]]
             # Leads that failed because a service was down (Apify, OpenRouter)
             # go back in the queue on their own.
             retried = orchestrator.requeue_failed()
@@ -1000,7 +1007,7 @@ def _validate_mapping(mapping: dict, rows: list[list[str]]) -> dict:
 
 def _ingest_rows(rows: list[list[str]], dedup: bool = False,
                  limit: int | None = None, channel: str = "",
-                 origin: str = "upload") -> tuple[int, dict]:
+                 origin: str = "upload", tab: str = "") -> tuple[int, dict]:
     """Map columns via the LLM, then insert each data row as a queued lead.
     With dedup=True, skip rows already ingested (by _dedup_key) and record new
     ones as seen. Shared by CSV upload, Google Sheet pull, and the scheduler."""
@@ -1008,7 +1015,7 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
     if not rows:
         return 0, {}
     try:
-        mapping = _map_columns(rows, origin, channel)
+        mapping = _map_columns(rows, origin, tab or channel)
     except llm.LLMError as e:
         raise HTTPException(400, f"Could not map columns (LLM): {e}")
     data_rows = rows[1:] if mapping.get("has_header") else rows
@@ -1227,19 +1234,55 @@ def _missing(f: dict[str, str]) -> list[str]:
 
 
 def _pull_new(limit: int | None = None) -> dict:
-    """Read the source tabs and ingest only NEW (deduped) rows. Returns per-tab counts."""
+    """Read the source tabs and ingest only NEW (deduped) rows. Returns per-tab counts.
+    A tab that can't be read (e.g. a renamed column) is skipped and listed in
+    "issues"; the other tabs still come in. Its rows aren't marked seen, so they
+    come in once it is fixed."""
     tabs = sheets.read_source_tabs()
-    total, per_tab, remaining = 0, {}, limit
+    total, per_tab, remaining, issues = 0, {}, limit, {}
     for title, rows in tabs:
-        count, _ = _ingest_rows(rows, dedup=True, limit=remaining,
-                                channel=_channel_from_tab(title), origin="sheet")
+        try:
+            count, _ = _ingest_rows(rows, dedup=True, limit=remaining,
+                                    channel=_channel_from_tab(title), origin="sheet", tab=title)
+        except sheets.SheetsError as e:
+            issues[title] = str(e)
+            continue
         per_tab[title] = count
         total += count
         if remaining is not None:
             remaining -= count
             if remaining <= 0:
                 break
-    return {"inserted": total, "tabs": per_tab}
+    _alert_tabs(issues, read=set(per_tab), tabs={t for t, _ in tabs})
+    return {"inserted": total, "tabs": per_tab, "issues": list(issues.values())}
+
+
+def _alert_tabs(issues: dict[str, str], read: set[str], tabs: set[str]) -> None:
+    """Tell Google Chat when a lead tab can't be read, once a day while it lasts, and
+    once when it is read again. Remembered as told only if it was really sent."""
+    try:
+        told = json.loads(db.meta_get("pull_alerted", "") or "{}")
+    except ValueError:
+        told = {}
+    now, lines, new = time.time(), [], {t: v for t, v in told.items() if t in tabs}
+    for title, why in issues.items():
+        prev = told.get(title) or {}
+        if prev.get("why") != why or now - prev.get("at", 0) >= 86400:
+            lines.append(f"🔴 New leads from this tab are NOT coming in. {why} "
+                         "The other tabs still work. Fix the column title and they come in by themselves.")
+            new[title] = {"why": why, "at": now}
+    for title in read & set(told):
+        lines.append(f"✅ Tab '{title}' is being read again.")
+        new.pop(title, None)
+    if lines:
+        try:
+            sent = notify.send("LeadSearch lead sheet\n" + "\n".join(lines))
+        except Exception as e:  # noqa: BLE001 — an alert must never stop the leads
+            sent = {"google_chat": str(e)}
+        if "sent" not in sent.values():
+            return
+    if new != told:
+        db.meta_set("pull_alerted", json.dumps(new))
 
 
 @app.post("/api/sheets/pull")
