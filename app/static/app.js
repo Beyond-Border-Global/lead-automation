@@ -1,7 +1,20 @@
 const $ = (s) => document.querySelector(s);
 // Signed out (cookie expired or password changed): go to the sign-in page.
 const _fetch = window.fetch.bind(window);
-window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 401) location.href = "/login"; return r; };
+window.fetch = async (...a) => {
+  let r; try { r = await _fetch(...a); } catch (e) { netWarn(true); throw e; }
+  netWarn([502, 503, 504].includes(r.status));
+  if (r.status === 401) location.href = "/login"; return r;
+};
+// The page refreshes itself; when it can't, say so instead of quietly showing old numbers.
+let _netOk = Date.now(), _netBad = false;
+function netWarn(bad) {
+  const el = $("#netWarn"); if (!el) return;
+  if (!bad) { _netOk = Date.now(); if (_netBad) { _netBad = false; el.hidden = true; } return; }
+  if (!_netBad) { _netBad = true; el.innerHTML = `<b>Not updating.</b> LeadSearch can't be reached, so what you see is from ${new Date(_netOk).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. It keeps trying.`; el.hidden = false; }
+}
+window.addEventListener("offline", () => netWarn(true));
+window.addEventListener("online", () => loadStats().catch(() => {}));
 let pollTimer = null, _rescreening = false, _aes = [], _pipeHold = true;   // Pipe locked until the server says otherwise
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 // Only touch the DOM when the markup actually changed — the dashboard polls every
@@ -115,7 +128,7 @@ const SOURCE_LABELS = { linkedin: "LinkedIn profile", "linkedin (provided)": "Li
 function prettyUrl(u) { u = String(u || "").replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/$/, ""); return u.length > 40 ? u.slice(0, 40) + "…" : u; }
 function topMatch(lead) { const c = (lead.candidates || [])[0], ch = lead.chosen; const src = ch && ch.url ? ch : c; if (!src) return '<span class="sub">—</span>'; const label = SOURCE_LABELS[src.source_type] || src.source_type || "—"; return `<div class="tm-label">${esc(label)}</div><a class="tm-url" href="${src.url}" target="_blank" rel="noopener">${esc(prettyUrl(src.url))}</a>`; }
 function tierChip(s) { if (!s || !s.tier) return '<span class="sub">—</span>'; const t = esc(s.tier); return `<span class="tier ${t}">${t}</span>`; }
-function rowActions(l) { let b = ""; if (l.status === "review") b += `<button class="mini ok" data-accept="${l.id}">Accept</button><button class="mini no" data-reject="${l.id}">Reject</button>`; else if (l.status === "accepted") b += `<button class="mini no" data-reject="${l.id}">Reject</button>`; b += `<button class="link-btn" data-open="${l.id}">Details ▸</button><button class="icon-del" data-delete="${l.id}" title="Delete lead" aria-label="Delete lead"><svg width="15" height="15" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>`; return `<div class="row-actions">${b}</div>`; }
+function rowActions(l) { let b = ""; if (l.status === "review") b += `<button class="mini ok" data-accept="${l.id}">Accept</button><button class="mini no" data-reject="${l.id}">Reject</button>`; else if (l.status === "accepted") b += `<button class="mini no" data-reject="${l.id}">Reject</button>`; else if (l.status === "rejected") b += `<button class="mini" data-restore="${l.id}">Restore</button>`; b += `<button class="link-btn" data-open="${l.id}">Details ▸</button><button class="icon-del" data-delete="${l.id}" title="Delete lead" aria-label="Delete lead"><svg width="15" height="15" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>`; return `<div class="row-actions">${b}</div>`; }
 // AE column: a dropdown right in the table (merged-away duplicates just show text).
 let _ownerById = {};
 function aeCell(l) {
@@ -139,6 +152,7 @@ function wireRowButtons(root) {
   root.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); openDrawer(b.dataset.open); }));
   root.querySelectorAll("[data-accept]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); acceptTop(b.dataset.accept); }));
   root.querySelectorAll("[data-reject]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); rejectLead(b.dataset.reject); }));
+  root.querySelectorAll("[data-restore]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); restoreLead(b.dataset.restore); }));
   root.querySelectorAll("[data-delete]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); deleteLead(b.dataset.delete); }));
 }
 async function deleteLead(id) {
@@ -149,7 +163,23 @@ async function deleteLead(id) {
 // Accept keeps the lead's own chosen profile (or none, when nothing was found
 // online) — picking a different candidate is done in Details.
 async function acceptTop(id) { try { await readResponse(await fetch(`/api/leads/${id}/accept`, { method: "POST" })); } catch (e) { alert(e.message); } refresh(); }
-async function rejectLead(id) { await fetch(`/api/leads/${id}/reject`, { method: "POST" }); refresh(); }
+let _toastTimer = null;
+function toast(text, { err = false, undo = null } = {}) {
+  const t = $("#toast"), u = $("#toastUndo"); clearTimeout(_toastTimer);
+  $("#toastText").textContent = text; t.classList.toggle("err", err); u.hidden = !undo;
+  u.onclick = () => { t.hidden = true; undo && undo(); };
+  t.hidden = false; _toastTimer = setTimeout(() => (t.hidden = true), 10000);
+}
+async function rejectLead(id) {
+  try { await readResponse(await fetch(`/api/leads/${id}/reject`, { method: "POST" })); toast(`Lead #${id} rejected.`, { undo: () => restoreLead(id) }); }
+  catch (e) { toast(`Lead #${id} was NOT rejected: ${e.message}`, { err: true }); refresh(); return false; }
+  refresh(); return true;
+}
+async function restoreLead(id) {
+  try { const d = await readResponse(await fetch(`/api/leads/${id}/restore`, { method: "POST" })); toast(`Lead #${id} is back in ${d.status === "accepted" ? "Accepted" : "Review"}.`); }
+  catch (e) { toast(`Lead #${id} was not restored: ${e.message}`, { err: true }); refresh(); return false; }
+  refresh(); return true;
+}
 
 // ── Views ───────────────────────────────────────────────────────────────────
 // ── Leads: filter by channel ─────────────────────────────────────────────
@@ -242,7 +272,7 @@ async function loadLeads() {
   _rescreening = leads.some((l) => l.screening && l.screening.note === "Screening this LinkedIn profile…");
   if (_rescreening) startPolling();
   const tb = $("#leadRows");
-  if (!leads.length) { setHTML(tb, `<tr><td colspan="7" class="empty">No leads yet — upload a CSV or pull from your sheet.</td></tr>`); return; }
+  if (!leads.length) { setHTML(tb, `<tr><td colspan="7" class="empty">No leads yet. New ones come in from the lead sheet by themselves.</td></tr>`); return; }
   _ownerById = Object.fromEntries(leads.map((x) => [x.id, x.owner]));
   const _dupTargets = new Set(leads.filter((x) => x.dup_of && x.status !== "duplicate").map((x) => x.dup_of));
   // Channel chips count what the status and date filters leave, so they match the table.
@@ -587,10 +617,23 @@ async function openDrawer(id) {
     ${ex.location || ex.role_guess || ex.school || ex.notes ? `<h3>Extracted &amp; enriched</h3><div class="kv">${kv("Company", ex.company)}${kv("School", ex.school)}${kv("Location", ex.location)}${kv("Role guess", ex.role_guess)}${kv("Notes", ex.notes)}</div>${(ex.keywords || []).length ? `<div class="tags" style="margin-top:8px">${ex.keywords.map((k) => `<span class="tag">${esc(k)}</span>`).join("")}</div>` : ""}` : ""}
     ${lead.queries ? `<h3>Search queries</h3><div class="tags">${lead.queries.map((q) => `<span class="tag">${esc(q)}</span>`).join("")}</div>` : ""}
     ${lead.error ? `<h3>Error</h3><div class="cand-reason" style="color:var(--bad)">${esc(lead.error)}</div>` : ""}
+    ${lead.status === "review" || lead.status === "accepted" ? `<h3>LinkedIn used</h3><div class="li-fix"><input id="liFix" type="url" aria-label="LinkedIn profile link" placeholder="https://www.linkedin.com/in/…" value="${esc((lead.chosen || {}).url && lead.chosen.url.includes("linkedin.com") ? lead.chosen.url : "")}" /><button class="mini ok" id="liSave">Save</button>${(lead.chosen || {}).url ? `<button class="mini no" id="liClear">Not their LinkedIn</button>` : ""}</div><div class="msg" id="liFixMsg"></div>` : ""}
     <h3>Candidates (${cands.length})</h3>${candHtml}
-    <div class="row-actions" style="justify-content:flex-start;margin-top:14px">${lead.status === "review" || lead.status === "accepted" ? `<button class="mini no" id="rejectBtn">Reject lead</button>` : ""}<button class="mini no" id="deleteBtn">Delete lead</button></div>`;
-  $("#drawerBody").querySelectorAll("[data-choose]").forEach((b) => b.addEventListener("click", async () => { await fetch(`/api/leads/${id}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ candidate_index: +b.dataset.choose }) }); closeDrawer(); refresh(); }));
-  const rej = $("#rejectBtn"); if (rej) rej.addEventListener("click", async () => { await fetch(`/api/leads/${id}/reject`, { method: "POST" }); closeDrawer(); refresh(); });
+    <div class="row-actions" style="justify-content:flex-start;margin-top:14px">${lead.status === "review" || lead.status === "accepted" ? `<button class="mini no" id="rejectBtn">Reject lead</button>` : lead.status === "rejected" ? `<button class="mini" id="restoreBtn">Restore lead</button>` : ""}<button class="mini no" id="deleteBtn">Delete lead</button></div>`;
+  $("#drawerBody").querySelectorAll("[data-choose]").forEach((b) => b.addEventListener("click", async () => {
+    try { await readResponse(await fetch(`/api/leads/${id}/choose`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ candidate_index: +b.dataset.choose }) })); closeDrawer(); }
+    catch (e) { toast(`Not saved: ${e.message}`, { err: true }); }
+    refresh();
+  }));
+  const rej = $("#rejectBtn"); if (rej) rej.addEventListener("click", async () => { if (await rejectLead(id)) closeDrawer(); });
+  const back = $("#restoreBtn"); if (back) back.addEventListener("click", async () => { if (await restoreLead(id)) closeDrawer(); });
+  const fixLi = async (path, body, done) => {
+    const m = $("#liFixMsg"); m.className = "msg"; m.textContent = "Saving…";
+    try { await readResponse(await fetch(`/api/leads/${id}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })); await openDrawer(id); toast(done); refresh(); }
+    catch (e) { m.className = "msg err"; m.textContent = e.message; }
+  };
+  $("#liSave")?.addEventListener("click", () => fixLi("linkedin", { url: $("#liFix").value }, "LinkedIn saved. The sheet follows; nothing is sent to Pipedrive yet."));
+  $("#liClear")?.addEventListener("click", () => fixLi("clear-linkedin", {}, "LinkedIn removed. The lead keeps the name they gave."));
   $("#deleteBtn").addEventListener("click", async () => { if (await deleteLead(id)) closeDrawer(); });
   const sel = $("#aeSelect");
   if (sel) sel.addEventListener("change", async () => {
@@ -601,9 +644,21 @@ async function openDrawer(id) {
       refresh();
     } catch (e) { msg.textContent = e.message; }
   });
-  $("#drawer").classList.add("open");
+  const dr = $("#drawer"); if (!dr.classList.contains("open")) { _drawerFrom = document.activeElement; dr.classList.add("open"); $("#drawerClose").focus(); }
 }
-function closeDrawer() { $("#drawer").classList.remove("open"); }
+let _drawerFrom = null;
+function closeDrawer() { const d = $("#drawer"); if (!d.classList.contains("open")) return; d.classList.remove("open"); if (_drawerFrom && _drawerFrom.isConnected) _drawerFrom.focus(); }
+// Escape closes whatever is on top; Tab stays inside it.
+document.addEventListener("keydown", (e) => {
+  const top = !$("#pdConfirm").hidden ? $("#pdConfirm") : !$("#pdEdit").hidden ? $("#pdEdit") : $("#drawer").classList.contains("open") ? $("#drawer") : null;
+  if (!top) return;
+  if (e.key === "Escape") { top.id === "pdConfirm" ? $("#pdConfirmNo").click() : top.id === "pdEdit" ? ($("#pdEdit").hidden = true) : closeDrawer(); return; }
+  if (e.key !== "Tab") return;
+  const f = [...top.querySelectorAll("button,a[href],input,select")].filter((x) => x.offsetParent && !x.disabled); if (!f.length) return;
+  if (!top.contains(document.activeElement)) { e.preventDefault(); f[0].focus(); }
+  else if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+  else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+});
 $("#drawerClose").addEventListener("click", closeDrawer);
 $("#drawer").addEventListener("click", (e) => { if (e.target.id === "drawer") closeDrawer(); });
 
@@ -690,7 +745,7 @@ function pdRender(d) {
   const synced = d.plan.length - todo.length;
   setHTML($("#pdSynced"), synced ? `${synced} lead(s) already synced and unchanged are hidden here: see <a href="#written">Written on Pipedrive</a>.` : "");
   const shown = todo.filter((e) => pdMatch(e));
-  setHTML($("#pdRows"), shown.map((e) => `<tr><td>${pdCan(e) ? `<input type="checkbox" class="pd-pick" data-id="${esc(pdId(e))}"${_pdSel.has(pdId(e)) ? " checked" : ""} />` : ""}</td><td>${e.row}</td><td><b>${esc(e.name)}</b>${_pdNew.has(pdId(e)) ? '<span class="pd-new">NEW</span>' : ""}<div class="subtle">${esc(e.email)}${(e.linkedin || "").toLowerCase().startsWith("http") ? ` · <a href="${esc(e.linkedin)}" target="_blank" rel="noopener">LinkedIn</a>` : ""}${e.day ? " · " + esc(e.day) : ""}${e.source ? " · " + esc(e.source) : ""}</div><button class="btn ghost pd-edit" data-id="${esc(pdId(e))}" title="Fix the email, LinkedIn, phone… before it goes to Pipedrive">✎ Edit</button></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
+  setHTML($("#pdRows"), shown.map((e) => `<tr><td>${pdCan(e) ? `<input type="checkbox" class="pd-pick" aria-label="Write ${esc(e.name)} to Pipedrive" data-id="${esc(pdId(e))}"${_pdSel.has(pdId(e)) ? " checked" : ""} />` : ""}</td><td>${e.row}</td><td><b>${esc(e.name)}</b>${_pdNew.has(pdId(e)) ? '<span class="pd-new">NEW</span>' : ""}<div class="subtle">${esc(e.email)}${(e.linkedin || "").toLowerCase().startsWith("http") ? ` · <a href="${esc(e.linkedin)}" target="_blank" rel="noopener">LinkedIn</a>` : ""}${e.day ? " · " + esc(e.day) : ""}${e.source ? " · " + esc(e.source) : ""}</div><button class="btn ghost pd-edit" data-id="${esc(pdId(e))}" title="Fix the email, LinkedIn, phone… before it goes to Pipedrive">✎ Edit</button></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
     <td><span class="pd-tag pd-${e.status}">${_PD_LABEL[e.status] || e.status}</span>${pdWhat(e)}${pdDup(e)}</td></tr>`).join("")
     || `<tr><td colspan="6" class="empty">${!d.plan.length ? "The Pipedrive sheet is empty." : !todo.length ? "Everything in the sheet is already synced. 🎉" : "No leads match these filters."}</td></tr>`);
   const nNew = base.filter((e) => e.status === "create").length, nLink = base.filter((e) => e.status === "link").length;
@@ -700,12 +755,14 @@ function pdRender(d) {
   $("#pdAll").checked = vis.length > 0 && vis.every((e) => _pdSel.has(pdId(e))); $("#pdAll").disabled = !vis.length;
   pdPicked(shown.length, todo.length);
 }
+// Only ticked leads the filters show are written; ticks hidden by a filter wait.
+const pdPicks = () => (_pdPlan ? _pdPlan.plan.filter((e) => _pdSel.has(pdId(e)) && pdCan(e) && pdMatch(e)) : []);
 function pdPicked(shown, total) {
-  const n = _pdSel.size, b = $("#pdWriteBtn");
+  const n = pdPicks().length, off = _pdSel.size - n, b = $("#pdWriteBtn");
   b.disabled = !n || _pipeHold; b.textContent = _pipeHold ? "🔒 Write on Pipe (on hold)" : n ? `Write on Pipe (${n})` : "Write on Pipe";
   b.title = _pipeHold ? "Locked: Pipedrive writes are on hold (HOLD_GTM_PIPEDRIVE)" : "";
-  if (shown !== undefined) $("#pdShown").textContent = `Showing ${shown} of ${total}` + (n ? ` · ${n} selected` : "");
-  else if (_pdPlan) $("#pdShown").textContent = $("#pdShown").textContent.replace(/ · \d+ selected$/, "") + (n ? ` · ${n} selected` : "");
+  if (shown !== undefined) $("#pdShown").textContent = `Showing ${shown} of ${total}` + (n ? ` · ${n} selected` : "") + (off > 0 ? ` · ${off} more ticked but hidden by the filter: not written` : "");
+  else if (_pdPlan) $("#pdShown").textContent = $("#pdShown").textContent.replace(/ · .*$/, "") + (n ? ` · ${n} selected` : "");
 }
 async function pdPreview(note) {
   const b = $("#pdPreviewBtn"), m = $("#pdMsg"); b.disabled = true; _pdLoading = true;
@@ -819,7 +876,7 @@ $("#pdEdYes").onclick = async () => {
   finally { b.disabled = false; }
 };
 $("#pdWriteBtn").addEventListener("click", async () => {
-  const picks = _pdPlan.plan.filter((e) => _pdSel.has(pdId(e)));
+  const picks = pdPicks();
   if (!picks.length || !(await pdConfirm(picks))) return;
   _pdWriting = true;
   const b = $("#pdWriteBtn"), m = $("#pdMsg"); b.disabled = true; $("#pdPreviewBtn").disabled = true; m.className = "msg"; m.textContent = "";
@@ -832,7 +889,7 @@ $("#pdWriteBtn").addEventListener("click", async () => {
     const note = `Written to Pipedrive: ${picks.length - bad} lead(s)` + (bad ? `, ${bad} failed` : "") + " · details on the “Written on Pipedrive” page" + (d.linkedin_sheet ? (d.linkedin_sheet.issue ? ` · LinkedIn not written back to the lead sheet: ${d.linkedin_sheet.issue}` : d.linkedin_sheet.written ? ` · LinkedIn written back to the lead sheet: ${d.linkedin_sheet.written}` : "") : "");
     m.className = bad ? "msg err" : "msg ok"; m.textContent = note;
     pdLoadWritten();
-    _pdSel.clear();
+    picks.forEach((e) => _pdSel.delete(pdId(e)));   // ticks hidden by a filter stay
     await pdPreview(note);          // refresh the list: written leads drop out of it
   } catch (e) { m.className = "msg err"; m.textContent = e.message; pdPicked(); $("#pdPreviewBtn").disabled = false; }
   finally { _pdWriting = false; setTimeout(() => ($("#pdProgress").hidden = true), 2500); }

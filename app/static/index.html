@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LeadSearch</title>
   <link rel="icon" type="image/png" href="/static/logo.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=43" />
+  <link rel="stylesheet" href="/static/styles.css?v=44" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -56,6 +56,7 @@
         </div>
       </header>
 
+      <div class="warn-bar" id="netWarn" role="alert" hidden></div>
       <div class="warn-bar" id="sheetWarn" role="alert" hidden></div>
       <div class="content">
         <!-- Dashboard -->
@@ -151,8 +152,8 @@
           </div>
           <div class="panel view">
             <table class="leads">
-              <thead id="leadHead"><tr><th>#</th><th>Name</th><th>Channel</th><th>Status</th><th>Top match</th><th>Fit</th><th>AE</th><th></th></tr></thead>
-              <tbody id="leadRows"><tr><td colspan="8" class="empty">No leads yet — upload a CSV or pull from your sheet.</td></tr></tbody>
+              <thead id="leadHead"><tr><th>#</th><th>Name</th><th>Channel</th><th>Status</th><th>Top match</th><th>AE</th><th></th></tr></thead>
+              <tbody id="leadRows"><tr><td colspan="7" class="empty">No leads yet. New ones come in from the lead sheet by themselves.</td></tr></tbody>
             </table>
           </div>
         </section>
@@ -204,7 +205,7 @@
           <p class="subtle pd-intro" id="pdSynced"></p>
           <div class="panel view">
             <table class="leads">
-              <thead><tr><th><input type="checkbox" id="pdAll" title="Tick all" /></th><th>Row</th><th>Lead</th><th>Deal</th><th>AE</th><th>Would do</th></tr></thead>
+              <thead><tr><th><input type="checkbox" id="pdAll" title="Tick all" aria-label="Tick all leads shown" /></th><th>Row</th><th>Lead</th><th>Deal</th><th>AE</th><th>Would do</th></tr></thead>
               <tbody id="pdRows"><tr><td colspan="6" class="empty">Loading the new deals…</td></tr></tbody>
             </table>
           </div>
@@ -375,8 +376,9 @@
   </div>
 
   <div id="drawer" class="drawer">
-    <div class="drawer-panel"><button class="drawer-close" id="drawerClose">✕</button><div id="drawerBody"></div></div>
+    <div class="drawer-panel" role="dialog" aria-modal="true" aria-label="Lead details"><button class="drawer-close" id="drawerClose" aria-label="Close">✕</button><div id="drawerBody"></div></div>
   </div>
-  <script src="/static/app.js?v=82"></script>
+  <div id="toast" class="toast" role="status" hidden><span id="toastText"></span><button class="mini" id="toastUndo">Undo</button></div>
+  <script src="/static/app.js?v=83"></script>
 </body>
 </html>
