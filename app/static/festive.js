@@ -127,20 +127,20 @@ function festiveDate() {
   const p = new URLSearchParams(location.search).get("preview");
   return /^\d{4}-\d\d-\d\d$/.test(p || "") ? new Date(p + "T12:00") : new Date();
 }
+let _festiveOff = false;   // ✕ hides the look until the page is loaded again
 // Puts the look on the page (or takes it off) and returns the greeting, or "".
 function applyFestive() {
   const h = holidayNow(festiveDate()), root = document.documentElement, box = document.getElementById("festive");
-  let off = ""; try { off = localStorage.getItem("ls-festive-off") || ""; } catch {}
-  const look = h && h.look && off !== h.wish ? h.look : "";
+  const look = h && !_festiveOff ? h.look : "";
   if ((root.dataset.festive || "") !== look) {
     const back = document.getElementById("festBack");
     if (look) root.dataset.festive = look; else delete root.dataset.festive;
     box.hidden = back.hidden = !look; box.innerHTML = back.innerHTML = "";
     if (look) {
       const art = _LOOKS[look].row;
-      box.innerHTML = `<div class="fest-row" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i>${_draw24(art[i % art.length])}</i>`).join("")}</div>${look === "halloween" ? `<div class="roller" aria-hidden="true">${_JACK}</div>` : ""}<button type="button" title="Hide the decoration for this holiday" aria-label="Hide the decoration for this holiday">✕</button>`;
+      box.innerHTML = `<div class="fest-row" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i>${_draw24(art[i % art.length])}</i>`).join("")}</div>${look === "halloween" ? `<div class="roller" aria-hidden="true">${_JACK}</div>` : ""}<button type="button" title="Hide until you reload the page" aria-label="Hide the decoration until you reload the page">✕</button>`;
       back.innerHTML = _scene(look);
-      box.querySelector("button").onclick = () => { try { localStorage.setItem("ls-festive-off", h.wish); } catch {} applyFestive(); };
+      box.querySelector("button").onclick = () => { _festiveOff = true; applyFestive(); };
     }
     window.dispatchEvent(new Event("festive"));   // app.js redraws the charts in the new colours
   }
