@@ -1930,6 +1930,7 @@ def clear_linkedin(lead_id: int) -> JSONResponse:
             sheets.write_cells(ws, cells)
         except sheets.SheetsError as e:
             raise HTTPException(502, str(e))
+    _sync_soon()                               # company and role taken from it go too
     return JSONResponse({"ok": True, "sheet_rows_fixed": fixed})
 
 
@@ -1987,7 +1988,60 @@ def reject(lead_id: int) -> JSONResponse:
     return JSONResponse({"ok": True})
 
 
+_reject_lock = threading.Lock()
+
+
+def _rejected_from() -> dict:
+    """What each lead was before it was rejected by hand, so it can be put back."""
+    try:
+        return json.loads(db.meta_get("rejected_from", "") or "{}")
+    except ValueError:
+        return {}
+
+
+@app.post("/api/leads/{lead_id}/restore")
+def restore(lead_id: int) -> JSONResponse:
+    """Undo a rejection: the lead goes back to what it was (status, AE, reason).
+    One rejected before this was remembered goes to Review."""
+    with _reject_lock:
+        lead = db.get_lead(lead_id)
+        if not lead:
+            raise HTTPException(404, "Lead not found")
+        if lead.get("status") != "rejected":
+            raise HTTPException(409, "This lead is not rejected.")
+        kept = _rejected_from()
+        was = kept.pop(str(lead_id), None) or {
+            "status": "review", "reasoning": "Restored by reviewer. " + (lead.get("reasoning") or "")}
+        db.update_lead(lead_id, rejected_at=None, **was)
+        db.meta_set("rejected_from", json.dumps(kept))
+    if lead.get("pushed") or was["status"] == "accepted":
+        _sync_soon()
+    return JSONResponse({"ok": True, "status": was["status"]})
+
+
+@app.post("/api/leads/{lead_id}/linkedin")
+def set_linkedin(lead_id: int, body: dict) -> JSONResponse:
+    """A person gives the lead's right LinkedIn profile. Status and AE stay; the name,
+    company and role go back to the lead's own; the Pipedrive sheet follows."""
+    lead = db.get_lead(lead_id)
+    if not lead:
+        raise HTTPException(404, "Lead not found")
+    url = _normalize_linkedin(str(body.get("url") or ""))
+    if not url:
+        raise HTTPException(400, "That is not a LinkedIn profile link (https://www.linkedin.com/in/…)")
+    db.update_lead(lead_id, li_optout=0, confidence=None, reasoning="LinkedIn added by hand.",
+                   chosen={"url": url, "source_type": "linkedin (provided)", "provided": True,
+                           "reasoning": "Added by hand.", "person": {}})
+    _sync_soon()
+    return JSONResponse({"ok": True, "url": url})
+
+
 def _reject_lead(lead: dict, by: str = "reviewer") -> None:
+    if lead.get("status") in ("review", "accepted"):
+        with _reject_lock:
+            kept = _rejected_from()
+            kept[str(lead["id"])] = {k: lead.get(k) for k in ("status", "owner", "assigned_at", "reasoning")}
+            db.meta_set("rejected_from", json.dumps(dict(list(kept.items())[-500:])))
     fields = {}
     if not lead.get("pushed"):
         fields["owner"] = None             # never reached an AE: free the assignment
