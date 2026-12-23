@@ -1037,7 +1037,7 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
         if dedup else None
     known = returning.current_leads() if start is not None else []
     # Pick the rows to insert first, so the link repair runs only on those.
-    picked, taken = [], {}
+    picked, taken, old_again = [], {}, []
     for idx, row in enumerate(data_rows):
         def val(key: str, _row=row) -> str:
             cells = [_row[i].strip() for i in _indices(mapping, key) if 0 <= i < len(_row)]
@@ -1066,11 +1066,17 @@ def _ingest_rows(rows: list[list[str]], dedup: bool = False,
         if from_day:
             d = gtm.fix_date(val("date"), dt.date.today())
             if d and d < from_day:
-                too_old.append(chan_key)
+                if sub:             # below the handover row: added since, so not old backlog
+                    old_again.append((val, chan_key, sub))
+                else:
+                    too_old.append(chan_key)
                 continue
         picked.append((val, chan_key, sub))
         if limit and len(picked) >= limit:
             break
+    picked += returning.revived(old_again, channel)
+    if limit:
+        picked = picked[:limit]     # the rest aren't marked seen: the next pull takes them
 
     links = _repair_links([val("linkedin") for val, _, _ in picked])
     count, new_keys = 0, []
