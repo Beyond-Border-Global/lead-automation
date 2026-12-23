@@ -133,7 +133,9 @@ def same_person(lead: dict, raw: dict) -> dict:
     same = "unsure"
     if j["same_person"] is True and j["confidence"] >= 0.7:
         same = True
-    elif j["same_person"] is False and j["confidence"] >= 0.6:
+    # A "no" counts whatever its number: the model gives the chance they are the
+    # same person, so a sure "no" comes with 0.03, not 0.97.
+    elif j["same_person"] is False:
         same = False
     return {"same": same, "via": "llm", "reason": j["reason"], "confidence": j["confidence"]}
 
