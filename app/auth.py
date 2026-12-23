@@ -24,6 +24,12 @@ _MAX_FAILS, _WINDOW = 10, 600                    # wrong tries per address in 10
 _fails: dict[str, list[float]] = {}
 
 
+# What the sign-in page itself needs. Exact names only: the rest of /static stays behind the sign-in.
+_PUBLIC = {"/static/logo.png", "/static/brand-logo.png", "/static/fonts/fonts.css",
+           "/static/fonts/inter-latin.woff2", "/static/fonts/inter-latin-ext.woff2", "/static/fonts/inter-cyrillic.woff2",
+           "/static/fonts/cormorant-garamond-latin.woff2", "/static/fonts/cormorant-garamond-latin-ext.woff2"}
+
+
 def enabled() -> bool:
     return bool(config.APP_PASSWORD)
 
@@ -54,14 +60,20 @@ def _page(message: str = "") -> str:
     note = f'<p class="err" role="alert">{message}</p>' if message else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · LeadSearch</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css"><link rel="icon" type="image/png" href="/static/logo.png">
+<script>try{{document.documentElement.dataset.theme=localStorage.getItem("ls-theme")||"dark"}}catch{{}}</script>
 <style>
-body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0d;color:#eee;font:15px system-ui,sans-serif}}
-form{{width:min(320px,90vw);background:#151518;border:1px solid #2a2a30;border-radius:14px;padding:28px}}
-h1{{font-size:20px;margin:0 0 18px}} label{{display:block;margin:0 0 6px;color:#aaa;font-size:13px}}
-input{{box-sizing:border-box;width:100%;margin:0 0 14px;padding:10px;border-radius:8px;border:1px solid #34343c;background:#0f0f12;color:#eee;font:inherit}}
-button{{width:100%;padding:11px;border:0;border-radius:8px;background:#f3ecdf;color:#111;font:600 15px system-ui;cursor:pointer}}
-.err{{color:#f87171;margin:0 0 14px}}
-</style></head><body><form method="post" action="/login"><h1>LeadSearch</h1>{note}
+:root{{--bg:#0C1F1B;--card:#16302B;--line:#2F4E47;--text:#fff;--muted:#A9C2B8;--logo:#C8A870;--btn:#C8A870;--on:#16302B;--field:#0C1F1B;--err:#E8B59C;color-scheme:dark}}
+[data-theme=light]{{--bg:#EDF4F0;--card:#fff;--line:#D3DFD9;--text:#2C3D38;--muted:#546760;--logo:#16302B;--btn:#16302B;--on:#fff;--field:#fff;--err:#74482E;color-scheme:light}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);font:15px/1.5 Inter,"Segoe UI",sans-serif}}
+form{{box-sizing:border-box;width:min(380px,90vw);background:var(--card);border:1px solid var(--line);border-top:3px solid #C8A870;border-radius:14px;padding:32px}}
+.logo{{width:200px;aspect-ratio:778/64;margin:0 0 26px;background:var(--logo);-webkit-mask:url(/static/brand-logo.png) center/contain no-repeat;mask:url(/static/brand-logo.png) center/contain no-repeat}}
+h1{{font:600 32px/1.2 "Cormorant Garamond",Georgia,serif;letter-spacing:-.02em;margin:0 0 18px}} label{{display:block;margin:0 0 6px;color:var(--muted);font-size:14px}}
+input{{box-sizing:border-box;width:100%;margin:0 0 16px;padding:11px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--text);font:inherit}}
+button{{width:100%;padding:12px;border:0;border-radius:8px;background:var(--btn);color:var(--on);font:600 15px Inter,sans-serif;cursor:pointer}}
+:focus-visible{{outline:2px solid #C8A870;outline-offset:2px}}
+.err{{color:var(--err);font-weight:600;margin:0 0 14px}}
+</style></head><body><form method="post" action="/login"><div class="logo" role="img" aria-label="Beyond Border"></div><h1>Sign in to LeadSearch</h1>{note}
 <label for="u">Username</label><input id="u" name="username" autocomplete="username" required autofocus>
 <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">Sign in</button></form></body></html>"""
@@ -112,7 +124,7 @@ def install(app) -> None:
     @app.middleware("http")
     async def require_sign_in(request: Request, call_next):
         path = request.url.path
-        if not enabled() or path in ("/login", "/logout") or valid(request.cookies.get(COOKIE, "")):
+        if not enabled() or path in ("/login", "/logout") or path in _PUBLIC or valid(request.cookies.get(COOKIE, "")):
             return await call_next(request)
         if path.startswith("/api/"):
             return JSONResponse({"detail": "Please sign in."}, status_code=401)

@@ -52,6 +52,7 @@ function setPage(hash) {
     if (s !== _statusFilter || JSON.stringify(aeF) !== JSON.stringify(_aeF)) { _statusFilter = s; _aeF = aeF; if (typeof loadLeads === "function") loadLeads(); }
   }
   document.querySelectorAll(".page").forEach((s) => (s.hidden = s.dataset.page !== p));
+  $("#pageTitle").textContent = PAGES[p]; $("#pageTitle").hidden = p === "dashboard";   // the dashboard has its greeting
   document.querySelectorAll(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.page === p));
   if (p === "gtm") setTimeout(() => { if (typeof gtmLoad === "function") gtmLoad(); }, 0);   // counts the numbers when you open the page (read-only)
   if (p === "pipedrive") setTimeout(() => { if (typeof pdPreview === "function" && !_pdLoading) pdPreview("auto"); }, 0);   // after the script has fully loaded   // the list is already there when you open the page
@@ -303,7 +304,7 @@ async function loadReview() {
   const { leads } = await (await fetch("/api/leads?status=review&fresh=1")).json();
   $("#reviewCount").textContent = leads.length;
   const w = $("#reviewCards");
-  if (!leads.length) { setHTML(w, `<div class="review-empty">Nothing needs review — you're all caught up. 🎉</div>`); return; }
+  if (!leads.length) { setHTML(w, `<div class="review-empty">Nothing needs review — you're all caught up.</div>`); return; }
   if (setHTML(w, leads.map((l) => { const ch = l.chosen || (l.candidates || [])[0] || {}; const label = SOURCE_LABELS[ch.source_type] || ch.source_type || "—"; return `<div class="review-card">
     <div class="rc-row"><h4>${esc(l.name || "Lead #" + l.id)}</h4></div>
     <div class="rc-meta">${esc(l.company || l.email || "")}${l.owner ? " · AE: " + esc(l.owner) : ""}</div>
@@ -329,7 +330,7 @@ async function loadDuplicates() {
   let pairs = []; try { pairs = (await (await fetch("/api/duplicates")).json()).pairs || []; } catch { return; }
   $("#dupCount").textContent = pairs.length;
   const w = $("#dupCards");
-  if (!pairs.length) { setHTML(w, `<div class="review-empty">No possible duplicates to check. 🎉</div>`); return; }
+  if (!pairs.length) { setHTML(w, `<div class="review-empty">No possible duplicates to check.</div>`); return; }
   if (setHTML(w, pairs.map((p) => `<div class="dup-card">
       <div class="dup-head"><span class="dup-flag">${esc(p.reason || "possible duplicate")}</span><span class="sub">Are these the same person?</span></div>
       <div class="dup-pair">${_dupSide(p.other, "Existing")}${_dupSide(p.lead, "New")}</div>
@@ -498,8 +499,10 @@ function _draw(id, cfg) {
   if (ch._sig === sig) return;
   ch._sig = sig; ch.data = cfg.data; ch.options = cfg.options; ch.update("none");
 }
-function _axisOpts() { const grid = cssVar("--border"), tick = cssVar("--muted"); return { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { enabled: true } }, scales: { x: { grid: { display: false }, ticks: { color: tick, font: { size: 11 } } }, y: { beginAtZero: true, grid: { color: grid }, ticks: { color: tick, precision: 0, font: { size: 11 } } } } }; }
-function _bar(labels, data) { return { type: "bar", data: { labels, datasets: [{ data, backgroundColor: (c) => _grad(c, "--bar-top", "--bar-bot"), borderRadius: 7, maxBarThickness: 46 }] }, options: _axisOpts() }; }
+// Brand font and Forest tooltips on every chart.
+function _brandCharts() { Chart.defaults.font.family = "Inter, sans-serif"; Object.assign(Chart.defaults.plugins.tooltip, { backgroundColor: "#0C1F1B", titleColor: "#C8A870", bodyColor: "#FFFFFF" }); }
+function _axisOpts() { _brandCharts(); const grid = cssVar("--border"), tick = cssVar("--muted"); return { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { enabled: true } }, scales: { x: { grid: { display: false }, ticks: { color: tick, font: { size: 11 } } }, y: { beginAtZero: true, grid: { color: grid }, ticks: { color: tick, precision: 0, font: { size: 11 } } } } }; }
+function _bar(labels, data) { return { type: "bar", data: { labels, datasets: [{ data, backgroundColor: cssVar("--accent"), borderRadius: 7, maxBarThickness: 46 }] }, options: _axisOpts() }; }
 function _line(labels, data) { return { type: "line", data: { labels, datasets: [{ data, borderColor: cssVar("--accent"), backgroundColor: (c) => _grad(c, "--accent", "--bg"), fill: true, tension: .35, pointRadius: 2, pointBackgroundColor: cssVar("--accent") }] }, options: _axisOpts() }; }
 function _donut(data, colors) { return { type: "doughnut", data: { labels: ["Accepted", "In Review", "Rejected"], datasets: [{ data, backgroundColor: colors, borderColor: cssVar("--panel"), borderWidth: 3 }] }, options: { responsive: true, maintainAspectRatio: false, cutout: "70%", plugins: { legend: { display: false } } } }; }
 // Each chart has its own period (remembered per browser). Rows come per lead:
@@ -578,7 +581,7 @@ function drawAnalytics() {
   const a = { statuses: _tally(_inRange("outcomes"), 2) };
   // Outcomes donut + legend
   const oc = a.statuses || {}, acc = oc.accepted || 0, rev = oc.review || 0, rej = oc.rejected || 0, tot = acc + rev + rej;
-  const sw = [cssVar("--accent"), cssVar("--accent-2"), cssVar("--faint")];
+  const sw = [cssVar("--accent"), cssVar("--accent-2"), cssVar("--donut-3")];
   _draw("chOutcomes", _donut([acc, rev, rej], sw));
   if ($("#ocTotal").textContent !== String(tot)) $("#ocTotal").textContent = tot;
   const pct = (n) => (tot ? (n / tot * 100).toFixed(1) : "0.0") + "%";
@@ -747,7 +750,7 @@ function pdRender(d) {
   const shown = todo.filter((e) => pdMatch(e));
   setHTML($("#pdRows"), shown.map((e) => `<tr><td>${pdCan(e) ? `<input type="checkbox" class="pd-pick" aria-label="Write ${esc(e.name)} to Pipedrive" data-id="${esc(pdId(e))}"${_pdSel.has(pdId(e)) ? " checked" : ""} />` : ""}</td><td>${e.row}</td><td><b>${esc(e.name)}</b>${_pdNew.has(pdId(e)) ? '<span class="pd-new">NEW</span>' : ""}<div class="subtle">${esc(e.email)}${(e.linkedin || "").toLowerCase().startsWith("http") ? ` · <a href="${esc(e.linkedin)}" target="_blank" rel="noopener">LinkedIn</a>` : ""}${e.day ? " · " + esc(e.day) : ""}${e.source ? " · " + esc(e.source) : ""}</div><button class="btn ghost pd-edit" data-id="${esc(pdId(e))}" title="Fix the email, LinkedIn, phone… before it goes to Pipedrive">✎ Edit</button></td><td>${pdDeal(e, d.domain)}</td><td>${esc(e.owner)}</td>
     <td><span class="pd-tag pd-${e.status}">${_PD_LABEL[e.status] || e.status}</span>${pdWhat(e)}${pdDup(e)}</td></tr>`).join("")
-    || `<tr><td colspan="6" class="empty">${!d.plan.length ? "The Pipedrive sheet is empty." : !todo.length ? "Everything in the sheet is already synced. 🎉" : "No leads match these filters."}</td></tr>`);
+    || `<tr><td colspan="6" class="empty">${!d.plan.length ? "The Pipedrive sheet is empty." : !todo.length ? "Everything in the sheet is already synced." : "No leads match these filters."}</td></tr>`);
   const nNew = base.filter((e) => e.status === "create").length, nLink = base.filter((e) => e.status === "link").length;
   $("#pdPickNew").textContent = `Select all new deals (${nNew})`; $("#pdPickNew").disabled = !nNew;
   $("#pdPickLink").textContent = `Select all with a deal (${nLink})`; $("#pdPickLink").disabled = !nLink;
