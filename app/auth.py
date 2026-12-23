@@ -63,7 +63,7 @@ def _page(message: str = "") -> str:
 <link rel="stylesheet" href="/static/fonts/fonts.css"><link rel="icon" type="image/png" href="/static/logo.png">
 <script>try{{document.documentElement.dataset.theme=localStorage.getItem("ls-theme")||"dark"}}catch{{}}</script>
 <style>
-:root{{--bg:#0C1F1B;--card:#16302B;--line:#2F4E47;--text:#fff;--muted:#A9C2B8;--logo:#C8A870;--btn:#C8A870;--on:#16302B;--field:#0C1F1B;--err:#E8B59C;color-scheme:dark}}
+:root{{--bg:#040D0B;--card:#091713;--line:#1C352E;--text:#fff;--muted:#A9C2B8;--logo:#C8A870;--btn:#C8A870;--on:#16302B;--field:#040D0B;--err:#E8B59C;color-scheme:dark}}
 [data-theme=light]{{--bg:#EDF4F0;--card:#fff;--line:#D3DFD9;--text:#2C3D38;--muted:#546760;--logo:#16302B;--btn:#16302B;--on:#fff;--field:#fff;--err:#74482E;color-scheme:light}}
 body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);font:15px/1.5 Inter,"Segoe UI",sans-serif}}
 form{{box-sizing:border-box;width:min(380px,90vw);background:var(--card);border:1px solid var(--line);border-top:3px solid #C8A870;border-radius:14px;padding:32px}}
