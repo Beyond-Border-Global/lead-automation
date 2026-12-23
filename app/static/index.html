@@ -7,11 +7,12 @@
   <link rel="icon" type="image/png" href="/static/logo.png" />
   <script>try { document.documentElement.dataset.theme = localStorage.getItem("ls-theme") || "dark"; } catch {}</script>
   <link rel="stylesheet" href="/static/fonts/fonts.css?v=1" />
-  <link rel="stylesheet" href="/static/styles.css?v=46" />
+  <link rel="stylesheet" href="/static/styles.css?v=47" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
 <body>
+  <div class="fest-back" id="festBack" aria-hidden="true" hidden></div>
   <div class="app">
     <!-- Sidebar -->
     <aside class="sidebar">
@@ -50,6 +51,7 @@
 
     <!-- Main -->
     <div class="main">
+      <div class="festive" id="festive" hidden></div>
       <header class="topbar">
         <div class="svc-bar" id="svcBar"></div>
         <div class="top-right">
@@ -381,6 +383,7 @@
     <div class="drawer-panel" role="dialog" aria-modal="true" aria-label="Lead details"><button class="drawer-close" id="drawerClose" aria-label="Close">✕</button><div id="drawerBody"></div></div>
   </div>
   <div id="toast" class="toast" role="status" hidden><span id="toastText"></span><button class="mini" id="toastUndo">Undo</button></div>
-  <script src="/static/app.js?v=85"></script>
+  <script src="/static/festive.js?v=1"></script>
+  <script src="/static/app.js?v=86"></script>
 </body>
 </html>
