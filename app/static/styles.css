@@ -503,8 +503,8 @@ a.svc-pill:hover { border-color: var(--accent-2); background: var(--chip); }
 .fest-back i.twinkle { animation-name: fest-twinkle; animation-timing-function: ease-in-out; animation-direction: alternate; }
 .fest-back i.fly { animation-name: fest-fly; opacity: .75; } .fest-back i.fly svg { fill: currentColor; animation: fest-flap .5s ease-in-out infinite alternate; }
 .fest-back .dot { display: block; width: 45%; height: 45%; border-radius: 50%; background: currentColor; }
-[data-festive="christmas"] .fest-back i, [data-festive="groundhog"] .fest-back i { color: #FFFFFF; opacity: .85; }
-[data-theme="light"][data-festive="christmas"] .fest-back i, [data-theme="light"][data-festive="groundhog"] .fest-back i { color: #8DB4C4; }
+[data-festive="christmas"] .fest-back i { color: #FFFFFF; opacity: .85; }
+[data-theme="light"][data-festive="christmas"] .fest-back i { color: #8DB4C4; }
 .fest-back .corner { position: absolute; right: 26px; bottom: 6px; display: flex; align-items: flex-end; gap: 10px; }
 .fest-back .peek { position: absolute; right: 84px; top: 58px; } .fest-back .peek .xtree { width: 58px; }
 .fest-back .corner svg { stroke-width: 2; } .fest-back .xtree { width: 230px; stroke: none; } .fest-back .jack, .roller .jack { stroke: none; }
