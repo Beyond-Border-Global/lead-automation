@@ -355,6 +355,9 @@ async function loadStats() {
   setHTML($("#providers"), prov.map(([n, on]) => `<li class="${on ? "on" : ""}"><span class="dot"></span>${n}</li>`).join(""));
 
   renderAutomation(st.scheduler);
+  const bad = ((st.scheduler || {}).last || {}).pull_issues || [];
+  $("#sheetWarn").hidden = !bad.length;
+  setHTML($("#sheetWarn"), bad.map((x) => `<div><b>Some new leads are not coming in.</b> ${esc(x)}</div>`).join(""));
   updatePipeline(st);
   const cycle = !!(st.scheduler && st.scheduler.running);
   if (running || cycle) startPolling();
@@ -390,7 +393,7 @@ function _ago(t) { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); ret
 function _lastRunText(l) {
   if (!l) return "no run yet";
   if (l.error) return `last run ${_ago(l.finished)} failed: ${l.error}`;
-  const p = [];
+  const p = (l.pull_issues || []).map((x) => `⚠ ${x}`);
   if (l.baselined != null) p.push(`marked ${l.baselined} existing rows as seen (backlog skipped)`);
   if (l.pulled != null) p.push(`${l.pulled} new lead${l.pulled === 1 ? "" : "s"}`);
   if (l.added || l.updated) p.push(`sheet: ${l.added || 0} added, ${l.updated || 0} updated`);

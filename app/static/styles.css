@@ -483,3 +483,8 @@ a.svc-pill:hover { border-color: var(--accent-2); background: var(--chip); }
 .lf-table th, .lf-table td { overflow-wrap: anywhere; padding-left: 12px; padding-right: 12px; }
 .leads.lf-table th:nth-child(3), .leads.lf-table td:nth-child(3) { display: table-cell; }
 .lf-table th:first-child, .lf-table td:first-child { white-space: nowrap; }
+
+/* A problem that needs someone, on every page */
+.warn-bar { margin: 12px 28px 0; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); font-size: 13.5px; line-height: 1.5; }
+.warn-bar[hidden] { display: none; }
+@media (max-width: 980px) { .warn-bar { margin: 12px 16px 0; } }
