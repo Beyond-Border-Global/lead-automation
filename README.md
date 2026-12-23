@@ -23,6 +23,9 @@ Repo: `github.com/Beyond-Border-Global/lead-automation` · hosted on Render (com
    searches the web. Page content comes from Tavily when it's good enough,
    otherwise Firecrawl (PDFs, heavy-JS pages) or Apify (LinkedIn). A typed-in
    LinkedIn URL is opened and checked against what the lead filled in.
+   Before that, gibberish, sales pitches and people asking not to be contacted
+   are held on the **Review** page with the reason, so no deal is made unless a
+   person accepts them. Someone who already has a deal goes on as a returning lead.
 3. **Score** — the LLM scores the best profile match:
    `≥ ACCEPT_THRESHOLD` (0.75) accepted · `≥ REVIEW_THRESHOLD` (0.45) review ·
    not finding a profile is never a reason to reject.
