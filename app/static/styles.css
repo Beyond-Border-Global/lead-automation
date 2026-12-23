@@ -482,44 +482,10 @@ a.svc-pill:hover { border-color: var(--accent-2); background: var(--chip); }
 .svc-h, .drawer h2, .pd-modal-box h3 { font-weight: 500; }
 .h2 { font-size: 28px; font-weight: 500; margin: 32px 0 10px; }
 
-/* ===== Festive looks (festive.js) =====
-   Bolder than the brand palette, only while a holiday look is showing. For each: the dark
-   theme, the navigation (dark in both themes), then the light theme. */
-[data-theme="dark"][data-festive="christmas"] { --bg: #08110D; --panel: #0B1D16; --panel-2: #0D281D; --border: #275440; --chip: #103525; --track: #275440; --accent: #FF8A80; --accent-2: #6FD39A; --rule: #FF8A80; --primary-bg: #1E7A46; --primary-fg: #FFFFFF; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #FF6B61; --f2: #FFFFFF; --f3: #5FD08D; }
-[data-festive="christmas"] .sidebar { --bg: #14452F; --panel: #204E39; --panel-2: #2C5844; --border: #436A59; --chip: #335D4A; --accent: #FF8A80; --accent-2: #6FD39A; --rule: #FF8A80; --primary-bg: #1E7A46; --primary-fg: #FFFFFF; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="christmas"] { --bg: #EFF2F0; --panel-2: #F7F8F8; --border: #D0DAD5; --chip: #ECF0EE; --track: #D0DAD5; --head: #14452F; --accent: #B3261E; --accent-2: #1E7A46; --rule: #B3261E; --primary-bg: #1E7A46; --f1: #C62828; --f2: #7FA8B8; --f3: #1E7A46; }
-[data-theme="dark"][data-festive="halloween"] { --bg: #0C0810; --panel: #130B1C; --panel-2: #190E26; --border: #3B294F; --chip: #211232; --track: #3B294F; --accent: #FF9A3D; --accent-2: #B58BEE; --rule: #FF9A3D; --primary-bg: #FF8A1F; --primary-fg: #1A0F26; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #FF8A1F; --f2: #B58BEE; --f3: #FFE08A; }
-[data-festive="halloween"] .sidebar { --bg: #2A1640; --panel: #35224A; --panel-2: #3F2D53; --border: #554566; --chip: #463459; --accent: #FF9A3D; --accent-2: #B58BEE; --rule: #FF9A3D; --primary-bg: #FF8A1F; --primary-fg: #1A0F26; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="halloween"] { --bg: #F0EFF2; --panel-2: #F8F7F8; --border: #D4D0D9; --chip: #EEECF0; --track: #D4D0D9; --head: #2A1640; --accent: #A34400; --accent-2: #6B3FA0; --rule: #A34400; --primary-bg: #A34400; --f1: #C2500A; --f2: #5B2E91; --f3: #8A5A00; }
-[data-theme="dark"][data-festive="winter"] { --bg: #090F15; --panel: #0D1B27; --panel-2: #112535; --border: #2D4E69; --chip: #163046; --track: #2D4E69; --accent: #9FD3F2; --accent-2: #D9EEF9; --rule: #9FD3F2; --primary-bg: #9FD3F2; --primary-fg: #0E2433; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #9FD3F2; --f2: #FFFFFF; --f3: #7FB6D6; }
-[data-festive="winter"] .sidebar { --bg: #1B3F5C; --panel: #264964; --panel-2: #32526C; --border: #49657D; --chip: #395871; --accent: #9FD3F2; --accent-2: #D9EEF9; --rule: #9FD3F2; --primary-bg: #9FD3F2; --primary-fg: #0E2433; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="winter"] { --bg: #EFF2F4; --panel-2: #F7F8F9; --border: #D1D9DE; --chip: #EDF0F2; --track: #D1D9DE; --head: #1B3F5C; --accent: #1F5F8B; --accent-2: #7FB6D6; --rule: #1F5F8B; --primary-bg: #1F5F8B; --f1: #1F5F8B; --f2: #4A8DB5; --f3: #1B3F5C; }
-[data-theme="dark"][data-festive="newyear"] { --bg: #0A0A15; --panel: #0F1025; --panel-2: #131633; --border: #313565; --chip: #181C44; --track: #313565; --accent: #FFD66B; --accent-2: #A9B8FF; --rule: #FFD66B; --primary-bg: #FFD66B; --primary-fg: #14173D; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #FFD66B; --f2: #FFFFFF; --f3: #A9B8FF; }
-[data-festive="newyear"] .sidebar { --bg: #1F2358; --panel: #2A2E60; --panel-2: #353969; --border: #4C4F79; --chip: #3C406E; --accent: #FFD66B; --accent-2: #A9B8FF; --rule: #FFD66B; --primary-bg: #FFD66B; --primary-fg: #14173D; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="newyear"] { --bg: #EFF0F3; --panel-2: #F7F7F9; --border: #D2D3DE; --chip: #EDEDF2; --track: #D2D3DE; --head: #1F2358; --accent: #7A5600; --accent-2: #4D5BC4; --rule: #7A5600; --primary-bg: #1F2358; --f1: #A67800; --f2: #4D5BC4; --f3: #1F2358; }
-[data-theme="dark"][data-festive="hearts"] { --bg: #14070F; --panel: #250A19; --panel-2: #340C22; --border: #672548; --chip: #450F2C; --track: #672548; --accent: #FF9DBD; --accent-2: #FFC7D9; --rule: #FF9DBD; --primary-bg: #FF9DBD; --primary-fg: #3A0A23; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #FF9DBD; --f2: #FFC7D9; --f3: #FF6F9C; }
-[data-festive="hearts"] .sidebar { --bg: #5A1238; --panel: #621E42; --panel-2: #6A2A4C; --border: #7B4160; --chip: #6F3152; --accent: #FF9DBD; --accent-2: #FFC7D9; --rule: #FF9DBD; --primary-bg: #FF9DBD; --primary-fg: #3A0A23; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="hearts"] { --bg: #F3EEF1; --panel-2: #F9F7F8; --border: #DED0D7; --chip: #F2ECEF; --track: #DED0D7; --head: #5A1238; --accent: #B3205A; --accent-2: #E07AA0; --rule: #B3205A; --primary-bg: #B3205A; --f1: #B3205A; --f2: #D6507F; --f3: #7D1C47; }
-[data-theme="dark"][data-festive="clover"] { --bg: #07120C; --panel: #092013; --panel-2: #0A2D19; --border: #225B39; --chip: #0C3B20; --track: #225B39; --accent: #7BE39A; --accent-2: #FFD66B; --rule: #7BE39A; --primary-bg: #7BE39A; --primary-fg: #07301A; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #7BE39A; --f2: #FFD66B; --f3: #4FC476; }
-[data-festive="clover"] .sidebar { --bg: #0F4D28; --panel: #1B5633; --panel-2: #275F3E; --border: #3F7153; --chip: #2E6444; --accent: #7BE39A; --accent-2: #FFD66B; --rule: #7BE39A; --primary-bg: #7BE39A; --primary-fg: #07301A; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="clover"] { --bg: #EEF3F0; --panel-2: #F7F9F7; --border: #CFDBD4; --chip: #ECF1EE; --track: #CFDBD4; --head: #0F4D28; --accent: #1C7038; --accent-2: #B58A1B; --rule: #1C7038; --primary-bg: #1C7038; --f1: #1C7038; --f2: #9A7411; --f3: #0F4D28; }
-[data-theme="dark"][data-festive="spring"] { --bg: #100D1B; --panel: #1D1532; --panel-2: #271D46; --border: #524185; --chip: #34255D; --track: #524185; --accent: #CDBBFF; --accent-2: #FFC4E1; --rule: #CDBBFF; --primary-bg: #CDBBFF; --primary-fg: #291C50; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #CDBBFF; --f2: #FFC4E1; --f3: #FFE9A3; }
-[data-festive="spring"] .sidebar { --bg: #43307A; --panel: #4C3A81; --panel-2: #564587; --border: #695995; --chip: #5B4B8B; --accent: #CDBBFF; --accent-2: #FFC4E1; --rule: #CDBBFF; --primary-bg: #CDBBFF; --primary-fg: #291C50; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="spring"] { --bg: #F2F1F6; --panel-2: #F8F8FA; --border: #D9D6E4; --chip: #F0EEF4; --track: #D9D6E4; --head: #43307A; --accent: #6548AB; --accent-2: #D27BAA; --rule: #6548AB; --primary-bg: #6548AB; --f1: #6548AB; --f2: #B8487F; --f3: #8A6A00; }
-[data-theme="dark"][data-festive="stars"] { --bg: #080D16; --panel: #0B1528; --panel-2: #0E1D37; --border: #29416C; --chip: #122549; --track: #29416C; --accent: #9CC2FF; --accent-2: #FF9A94; --rule: #9CC2FF; --primary-bg: #9CC2FF; --primary-fg: #0C1D3D; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #FF7F78; --f2: #FFFFFF; --f3: #9CC2FF; }
-[data-festive="stars"] .sidebar { --bg: #16305F; --panel: #223A67; --panel-2: #2D456F; --border: #45597F; --chip: #344B74; --accent: #9CC2FF; --accent-2: #FF9A94; --rule: #9CC2FF; --primary-bg: #9CC2FF; --primary-fg: #0C1D3D; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="stars"] { --bg: #EFF1F4; --panel-2: #F7F8F9; --border: #D0D6DF; --chip: #ECEEF2; --track: #D0D6DF; --head: #16305F; --accent: #1F4FA8; --accent-2: #B3261E; --rule: #1F4FA8; --primary-bg: #1F4FA8; --f1: #B3261E; --f2: #7387A8; --f3: #1F4FA8; }
-[data-theme="dark"][data-festive="harvest"] { --bg: #110C08; --panel: #1F130A; --panel-2: #2B190C; --border: #583B23; --chip: #39210E; --track: #583B23; --accent: #FFB968; --accent-2: #E08E5A; --rule: #FFB968; --primary-bg: #FFB968; --primary-fg: #2E1908; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #FFB968; --f2: #E08E5A; --f3: #E8D06B; }
-[data-festive="harvest"] .sidebar { --bg: #4A2A10; --panel: #53351C; --panel-2: #5C3F28; --border: #6E5540; --chip: #62462F; --accent: #FFB968; --accent-2: #E08E5A; --rule: #FFB968; --primary-bg: #FFB968; --primary-fg: #2E1908; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="harvest"] { --bg: #F2F0EE; --panel-2: #F9F8F7; --border: #DBD4CF; --chip: #F1EEEC; --track: #DBD4CF; --head: #4A2A10; --accent: #8F4A0B; --accent-2: #C4882F; --rule: #8F4A0B; --primary-bg: #8F4A0B; --f1: #8F4A0B; --f2: #A8601C; --f3: #7A6200; }
-[data-theme="dark"][data-festive="lights"] { --bg: #120A16; --panel: #201028; --panel-2: #2C1638; --border: #59356D; --chip: #3A1C4A; --track: #59356D; --accent: #FFD061; --accent-2: #FF9F80; --rule: #FFD061; --primary-bg: #FFD061; --primary-fg: #2E1440; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #FFD061; --f2: #FF9F80; --f3: #D9A6F0; }
-[data-festive="lights"] .sidebar { --bg: #4B2360; --panel: #542E68; --panel-2: #5D3970; --border: #6F4F80; --chip: #624075; --accent: #FFD061; --accent-2: #FF9F80; --rule: #FFD061; --primary-bg: #FFD061; --primary-fg: #2E1440; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="lights"] { --bg: #F2F0F4; --panel-2: #F9F7F9; --border: #DBD3DF; --chip: #F1EDF2; --track: #DBD3DF; --head: #4B2360; --accent: #855400; --accent-2: #A2459B; --rule: #855400; --primary-bg: #4B2360; --f1: #9A6400; --f2: #B0492A; --f3: #7A3F98; }
-[data-theme="dark"][data-festive="moon"] { --bg: #071010; --panel: #081D1C; --panel-2: #0A2826; --border: #21534F; --chip: #0C3432; --track: #21534F; --accent: #86E3D6; --accent-2: #FFE08A; --rule: #86E3D6; --primary-bg: #86E3D6; --primary-fg: #062B28; --muted: #C3CBC8; --faint: #AEB9B5; --f1: #86E3D6; --f2: #FFE08A; --f3: #FFFFFF; }
-[data-festive="moon"] .sidebar { --bg: #0E4440; --panel: #1A4D4A; --panel-2: #265753; --border: #3E6966; --chip: #2D5C59; --accent: #86E3D6; --accent-2: #FFE08A; --rule: #86E3D6; --primary-bg: #86E3D6; --primary-fg: #062B28; --muted: #D3DAD7; --faint: #C2CBC7; }
-[data-theme="light"][data-festive="moon"] { --bg: #EEF2F2; --panel-2: #F7F8F8; --border: #CFDAD9; --chip: #ECF0F0; --track: #CFDAD9; --head: #0E4440; --accent: #0F6B63; --accent-2: #B08A20; --rule: #0F6B63; --primary-bg: #0F6B63; --f1: #0F6B63; --f2: #8A6A00; --f3: #4C8F88; }
+/* ===== Festive looks: the colours come from festive.js, one set per festival. ===== */
 .festive { position: relative; height: 54px; overflow: hidden; background: color-mix(in srgb, var(--f1) 10%, var(--bg)); border-bottom: 2px solid var(--f1); }
 .festive[hidden], .fest-back[hidden] { display: none; }
+[data-festive] { overflow-anchor: none; }   /* else the browser scrolls past the strip as it appears */
 .festive svg, .fest-back svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .fest-row { display: flex; justify-content: space-between; padding: 0 56px 0 20px; }
 .fest-row i { position: relative; flex: none; width: 24px; padding-top: 8px; color: var(--f1); transform-origin: top center; animation: fest-swing 3.6s ease-in-out infinite alternate; }
@@ -537,11 +503,9 @@ a.svc-pill:hover { border-color: var(--accent-2); background: var(--chip); }
 .fest-back i.twinkle { animation-name: fest-twinkle; animation-timing-function: ease-in-out; animation-direction: alternate; }
 .fest-back i.fly { animation-name: fest-fly; opacity: .75; } .fest-back i.fly svg { fill: currentColor; animation: fest-flap .5s ease-in-out infinite alternate; }
 .fest-back .dot { display: block; width: 45%; height: 45%; border-radius: 50%; background: currentColor; }
-[data-festive="christmas"] .fest-back i, [data-festive="winter"] .fest-back i { color: #FFFFFF; opacity: .85; }
-[data-theme="light"][data-festive="christmas"] .fest-back i, [data-theme="light"][data-festive="winter"] .fest-back i { color: #8DB4C4; }
+[data-festive="christmas"] .fest-back i { color: #FFFFFF; opacity: .85; }
+[data-theme="light"][data-festive="christmas"] .fest-back i { color: #8DB4C4; }
 .fest-back .corner { position: absolute; right: 26px; bottom: 6px; display: flex; align-items: flex-end; gap: 10px; }
-/* The Christmas green is lighter than the other menus, so its red is lighter too. */
-[data-festive="christmas"] .sidebar { --accent: #FFC2BB; --rule: #FFC2BB; --primary-fg: #14452F; }
 .fest-back .peek { position: absolute; right: 84px; top: 58px; } .fest-back .peek .xtree { width: 58px; }
 .fest-back .corner svg { stroke-width: 2; } .fest-back .xtree { width: 230px; stroke: none; } .fest-back .jack, .roller .jack { stroke: none; }
 .fest-back .jack { width: 190px; animation: fest-sway 3s ease-in-out infinite alternate; transform-origin: bottom center; }
@@ -550,10 +514,29 @@ a.svc-pill:hover { border-color: var(--accent-2); background: var(--chip); }
 .fest-back .eyes { position: absolute; width: 34px; height: 14px; background: radial-gradient(circle at 7px 7px, #FFD94A 5px, transparent 6px), radial-gradient(circle at 27px 7px, #FFD94A 5px, transparent 6px); animation: fest-blink 6s infinite; }
 [data-theme="light"] .fest-back .eyes { background: radial-gradient(circle at 7px 7px, #5B2E91 5px, transparent 6px), radial-gradient(circle at 27px 7px, #5B2E91 5px, transparent 6px); }
 .xtree .bulbs circle { animation: fest-bulb 1.6s ease-in-out infinite alternate; } .jack .glow { animation: fest-flicker 1.9s infinite; }
-/* The pumpkin that rolls across the top of every page. */
+.fest-back i.spin { animation-name: fest-roll; }
+.fest-back .big { width: 180px; color: var(--f1); animation: fest-sway 3.4s ease-in-out infinite alternate; transform-origin: bottom center; }
+.fest-back .big svg { display: block; stroke-width: .9; } .fest-back .big path { fill: color-mix(in srgb, var(--f1) 22%, transparent); stroke: var(--f1); }
+/* Fireworks. Cards let a little of the sky through, so the bursts show behind the whole page. */
+[data-festive="newyear"] .panel, [data-festive="july4"] .panel { background: color-mix(in srgb, var(--panel) 84%, transparent); }
+.fest-back .shell { position: absolute; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2); color: var(--f1); }
+.fest-back .shell.c1 { color: var(--f2); } .fest-back .shell.c2 { color: var(--f3); }
+.fest-back .shell svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; stroke-width: 2.4; will-change: transform, opacity; animation: fest-burst var(--t) ease-out var(--w) infinite; }
+.fest-back .shell .r1 { color: var(--f2); } .fest-back .shell .r2 { color: var(--f3); } .fest-back .shell .ring path { stroke: currentColor; }
+.fest-back .shell b { position: absolute; left: calc(50% - 1.5px); top: 50%; width: 3px; height: 46px; border-radius: 3px; background: linear-gradient(currentColor, transparent); opacity: 0; animation: fest-climb var(--t) ease-out var(--w) infinite; }
+.fest-back .crackers { position: absolute; right: 60px; bottom: 0; height: 236px; width: 44px; }
+.fest-back .crackers::before { content: ""; position: absolute; left: 21px; top: -20px; bottom: 10px; border-left: 2px solid #B98A3A; }
+.fest-back .crackers .pop { left: 24px; width: 20px; height: 11px; border-radius: 3px; background: #D42A2A; border: solid #FFD24A; border-width: 0 3px; opacity: 1; transform: rotate(24deg); animation: fest-shake 2.9s linear infinite; }
+.fest-back .crackers .pop:nth-child(even) { left: 0; transform: rotate(-24deg); }
+.crackers .pop:nth-child(1) { top: 0px; } .crackers .pop:nth-child(2) { top: 25px; } .crackers .pop:nth-child(3) { top: 50px; }
+.crackers .pop:nth-child(4) { top: 75px; } .crackers .pop:nth-child(5) { top: 100px; } .crackers .pop:nth-child(6) { top: 125px; }
+.crackers .pop:nth-child(7) { top: 150px; } .crackers .pop:nth-child(8) { top: 175px; } .crackers .pop:nth-child(9) { top: 200px; }
+.fest-back .crackers .pop b { position: absolute; left: -16px; top: -21px; width: 52px; height: 52px; border-radius: 50%; opacity: 0; background: radial-gradient(circle, #FFF6C8 0 12%, #FFC93C 24%, rgba(255, 122, 0, .55) 42%, transparent 66%); animation: fest-pop 2.9s linear infinite; }
+/* What crosses the top of every page. */
 .roller { position: absolute; left: 0; bottom: 0; width: 100%; animation: fest-cross 34s linear infinite; } .roller .jack { display: block; width: 46px; height: 42px; animation: fest-roll 4.25s linear infinite; }
+.roller span { display: block; width: 40px; height: 44px; color: var(--f1); animation: fest-hop 1.1s ease-in-out infinite alternate; } .roller span svg { width: 40px; height: 40px; stroke-width: 1.4; } .roller span path { fill: color-mix(in srgb, var(--f1) 35%, var(--bg)); }
 /* Room at the end of the page, so the corner scene can be seen past long tables. */
-[data-festive="christmas"] .content { padding-bottom: 300px; } [data-festive="halloween"] .content { padding-bottom: 220px; }
+[data-festive] .content { padding-bottom: 230px; } [data-festive="christmas"] .content { padding-bottom: 300px; }
 @keyframes fest-swing { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
 @keyframes fest-fall { from { transform: translate(0, calc(-12vh - var(--y))) rotate(0); } 50% { transform: translate(26px, calc(50vh - var(--y))) rotate(160deg); } to { transform: translate(-8px, calc(110vh - var(--y))) rotate(320deg); } }
 @keyframes fest-rise { from { transform: translate(0, calc(110vh - var(--y))); } 50% { transform: translate(20px, calc(50vh - var(--y))); } to { transform: translate(-6px, calc(-12vh - var(--y))); } }
@@ -566,7 +549,12 @@ a.svc-pill:hover { border-color: var(--accent-2); background: var(--chip); }
 @keyframes fest-bulb { from { opacity: .35; } to { opacity: 1; } }
 @keyframes fest-flicker { 0%, 100% { opacity: 1; } 20% { opacity: .75; } 35% { opacity: 1; } 60% { opacity: .55; } 75% { opacity: .95; } }
 @keyframes fest-cross { from { transform: translateX(-60px); } to { transform: translateX(100%); } }
+@keyframes fest-hop { from { transform: translateY(2px) rotate(-6deg); } to { transform: translateY(-8px) rotate(6deg); } }
+@keyframes fest-climb { 0% { opacity: 0; transform: translateY(46vh); } 6% { opacity: 1; } 26% { opacity: 1; transform: translateY(0); } 28%, 100% { opacity: 0; transform: translateY(0); } }
+@keyframes fest-burst { 0%, 26% { opacity: 0; transform: scale(.04); } 29% { opacity: 1; } 48% { opacity: .95; transform: scale(1); } 72%, 100% { opacity: 0; transform: scale(1.12) translateY(8%); } }
+@keyframes fest-pop { 0%, 1% { opacity: 0; } 3% { opacity: 1; } 9% { opacity: .5; } 14%, 100% { opacity: 0; } }
+@keyframes fest-shake { 0% { opacity: 1; } 3% { opacity: .15; } 88% { opacity: .15; } 96%, 100% { opacity: 1; } }
 @keyframes fest-roll { to { transform: rotate(360deg); } }
-@media (max-width: 980px) { .fest-back .peek { top: 152px; } .fest-row { justify-content: flex-start; gap: 14px; } .fest-back .xtree { width: 130px; } .fest-back .jack { width: 110px; } .fest-back .ghost { width: 50px; } .fest-back .web { width: 120px; } [data-festive="christmas"] .content, [data-festive="halloween"] .content { padding-bottom: 190px; } }
+@media (max-width: 980px) { .fest-back .peek { top: 152px; } .fest-row { justify-content: flex-start; gap: 14px; } .fest-back .xtree { width: 130px; } .fest-back .jack { width: 110px; } .fest-back .ghost { width: 50px; } .fest-back .web { width: 120px; } [data-festive] .content { padding-bottom: 190px; } .fest-back .big { width: 110px; } .fest-back .shell { --s: 200px !important; } }
 /* People who ask their device for less motion get the same look, standing still. */
-@media (prefers-reduced-motion: reduce) { .festive *, .fest-back * { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .festive *, .fest-back * { animation: none !important; } .fest-back .shell svg { opacity: .8; } }
