@@ -95,15 +95,23 @@ def pick_original(deals: list[dict], keep=None) -> tuple[dict | None, list[dict]
     """(original, duplicate deals to merge into it, reason for manual review or "").
     The original is the oldest deal owned by a current AE; failing that the oldest of an AE
     who left; failing that the oldest. Other open deals are merged into it (Won / Lost ones
-    are left as they are). Two different current AEs -> manual review.
+    are left as they are). Two different current AEs -> the one whose deal is still open; if
+    both or neither have an open one -> manual review.
     keep = the deal id already being handled, so a retry stays on it."""
     deals = sorted({d["id"]: d for d in deals}.values(), key=_ts)
     if not deals:
         return None, [], ""
+    if all(d.get("dup_of") is not None for d in deals):
+        return deals[0], [], (f"The only deal found (#{deals[0]['id']}) was closed as a duplicate, "
+                              "and the deal to use instead wasn't found: check by hand.")
     mine = [d for d in deals if ae_for(d.get("owner_id"))]
+    owners = lambda ds: {str(d.get("owner_id")) for d in ds}
+    live = [d for d in mine if d.get("status") == "open"]
+    if len(owners(mine)) > 1 and len(owners(live)) == 1:
+        mine = live
     pool = mine or [d for d in deals if departed(d.get("owner_id"))] or deals
     orig = next((d for d in deals if d["id"] == keep), pool[0])
-    if len({str(d.get("owner_id")) for d in mine}) > 1:
+    if len(owners(mine)) > 1:
         who = ", ".join(f"#{d['id']} {d.get('owner_name') or d.get('owner_id')}" for d in mine)
         return orig, [], f"Two AEs each have a deal for this person ({who}): check by hand."
     return orig, [d for d in deals if d["id"] != orig["id"] and d.get("status") == "open"], ""

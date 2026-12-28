@@ -197,7 +197,10 @@ def existing_owner(lead: dict) -> str:
         deals = _person_deals(lead)
     except Exception:  # noqa: BLE001 — no lookup = normal rotation
         return ""
-    for d in sorted(deals, key=lambda d: d.get("add_time") or "", reverse=True):
+    from .. import pipedrive
+    # A deal closed as a duplicate says nothing about whose lead this is; an open one says the most.
+    deals = [d for d in deals if pipedrive.closed_duplicate(d) is None]
+    for d in sorted(deals, key=lambda d: (d.get("status") == "open", d.get("add_time") or ""), reverse=True):
         u = d.get("user_id")
         name = by_id.get(str(u.get("id") if isinstance(u, dict) else u))
         if name:

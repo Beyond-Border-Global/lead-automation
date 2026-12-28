@@ -28,6 +28,7 @@ import time
 import httpx
 
 from . import config, db, duplicates, sheets
+from .dedupe import names_match
 from .gtm import _parse_date
 
 API = "https://api.pipedrive.com/v1"
@@ -128,11 +129,11 @@ class Client:
                 if any(_same_phone(want, _digits(p)) for p in i["item"].get("phones") or [])]
         return min(same, key=lambda p: p["id"]) if same else None
 
-    def person_by_linkedin(self, url: str, key: str) -> dict | None:
-        """The contact whose LinkedIn field is this profile (read-only); None if none / not sure."""
+    def persons_by_linkedin(self, url: str, key: str) -> list[dict]:
+        """Every contact whose LinkedIn field is this profile (read-only)."""
         slug = duplicates._slug(url)
         if len(slug) < 4 or not key:
-            return None
+            return []
         items = (self.get("/persons/search", term=slug, fields="custom_fields").get("data") or {}).get("items") or []
         same = []
         for i in items:
@@ -140,7 +141,7 @@ class Client:
             vals = [v for v in (it.get("custom_fields") or []) if isinstance(v, str)]
             if any(duplicates._slug(v) == slug for v in vals):
                 same.append(it)
-        return min(same, key=lambda p: p["id"]) if same else None
+        return same
 
     def person_deals(self, pid: int, pipe_id: int) -> list[dict]:
         return [_slim(d) for d in self.iter_paged(f"/persons/{pid}/deals", status="all_not_deleted")
@@ -321,12 +322,24 @@ def _is_recent(deal: dict) -> bool:
     return days <= 0 or (deal.get("ts") or 0) >= time.time() - days * 86400
 
 
+def closed_duplicate(d: dict) -> int | None:
+    """A deal someone closed as a duplicate (Lost, with a reason like "Duplicate of deal 7250"):
+    the number of the deal it points to, 0 if it names none. None for every other deal."""
+    why = d.get("lost_reason") or ""
+    if d.get("status") != "lost" or not re.match(r"\s*(?:a )?dup(?:licate|e)?\b", why, re.I):
+        return None
+    m = re.search(r"\d{2,}", why)
+    return int(m.group()) if m else 0
+
+
 def _slim(d: dict) -> dict:
     """The few things the sync reads of a deal (the full record has hundreds of custom fields)."""
     p = d.get("person_id")
     u = d.get("user_id")
     return {"id": d.get("id"), "title": d.get("title"), "status": d.get("status"),
-            "person_id": {"value": p.get("value") if isinstance(p, dict) else p},
+            "person_id": {"value": p.get("value") if isinstance(p, dict) else p,
+                          "name": (p.get("name") or "") if isinstance(p, dict) else ""},
+            "dup_of": closed_duplicate(d),
             "owner_id": u.get("id") if isinstance(u, dict) else u,
             "owner_name": u.get("name") if isinstance(u, dict) else "",
             "added": _when(d.get("add_time")),
@@ -470,24 +483,63 @@ def _came_after(deal: dict, form: dict, day) -> bool:
     return made == day and (form.get("created_at") or 0) > deal["added"]
 
 
+def _real_phone(digits: str) -> bool:
+    """Long enough, and not a placeholder like 0000000000 or 1234567890."""
+    tail = digits[-9:]
+    return len(digits) >= 7 and len(set(tail)) > 2 and tail not in "01234567890"
+
+
 def _existing(c: Client, r: dict, by_contact: dict, fields: dict, pipe_id: int) -> tuple[list[dict], str]:
-    """Every deal of this lead in the pipeline: by email, else phone, else LinkedIn profile.
-    A name alone never matches. Read-only."""
+    """Every deal of this lead in the pipeline, whichever contact it hangs on. Read-only.
+    By email and by phone together: one person with two emails has two contacts, and a look
+    at the email alone never sees the other deal. A deal found ONLY by phone while the email
+    has its own counts if the name matches too (a couple can share a phone, and a merge can't
+    be undone). By LinkedIn profile when neither finds any, and always before a write (it is
+    a search per lead, too many for every preview). A name alone never matches."""
     em = r.get("email", "").lower()
     digits = _digits(r.get("number", ""))
     deals = list(by_contact.get(em) or []) if em else []
     why = "same email"
-    if not deals and len(digits) >= 7:
-        deals, why = list(by_contact.get("phone:" + digits[-9:]) or []), "same phone number"
+    by_phone = list(by_contact.get("phone:" + digits[-9:]) or []) if _real_phone(digits) else []
+    if deals:
+        deals += [d for d in by_phone if names_match(d["person_id"].get("name") or "", r.get("name", ""))]
+    else:
+        deals, why = by_phone, "same phone number"
     url = r.get("linkedin profile url", "")
-    if not deals and url.lower().startswith("http") and "linkedin profile url" in fields:
+    if (not deals or c.write) and url.lower().startswith("http") and "linkedin profile url" in fields:
         try:
-            p = c.person_by_linkedin(url, fields["linkedin profile url"]["key"])
-            deals = c.person_deals(p["id"], pipe_id) if p else []
-            why = "same LinkedIn profile"
+            more = [d for p in c.persons_by_linkedin(url, fields["linkedin profile url"]["key"])
+                    for d in c.person_deals(p["id"], pipe_id)]
+            if not deals:
+                why = "same LinkedIn profile"
+            deals += more
         except (PipedriveError, httpx.HTTPError):
-            deals = []
-    return list({d["id"]: d for d in deals}.values()), why
+            pass
+    return _without_closed(c, list({d["id"]: d for d in deals}.values()), pipe_id), why
+
+
+def _without_closed(c: Client, deals: list[dict], pipe_id: int) -> list[dict]:
+    """Leave out deals closed as a duplicate, so they are never reopened. If that is all
+    there is, go to the deal their reason names; if it names none, they stay and
+    pick_original holds the lead for a person."""
+    kept = [d for d in deals if d.get("dup_of") is None]
+    if kept or not deals:
+        return kept
+    for d in deals:
+        n, seen = d["dup_of"], {d["id"]}
+        while n and n not in seen and len(seen) < 5:
+            seen.add(n)
+            try:
+                full = c.get(f"/deals/{n}").get("data") or {}
+            except (PipedriveError, httpx.HTTPError):
+                break
+            if not full.get("id") or full.get("deleted") or full.get("status") == "deleted" or full.get("pipeline_id") != pipe_id:
+                break
+            nxt = _slim(full)
+            if nxt["dup_of"] is None:
+                return [nxt]
+            n = nxt["dup_of"]
+    return deals
 
 
 def _sync_row(c: Client, r: dict, entry: dict, links: dict, by_contact: dict,
